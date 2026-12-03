@@ -151,39 +151,36 @@ async def test_model_bootstrap_persists_only_provider_without_secret_output(
     secret = "create-only-cli-secret"
     captured: dict[str, object] = {}
 
-    async def create_only(store, provider):
-        captured.update(
-            provider_id=provider.id,
-            base_url=provider.base_url,
-            api_key=provider.api_key,
-        )
-        return None
+    async def create_only(store, **values):
+        captured.update(values)
+        from bianbu_agent.models.catalog import GlobalModelEntry
 
-    async def reject_upsert(store, **values):
-        raise AssertionError("bootstrap used replacement-capable upsert")
+        return GlobalModelEntry(
+            id="chat-model__deepseek-chat",
+            provider_id="chat-model",
+            provider_label="chat-model",
+            protocol="openai-compatible",
+            base_url="https://chat.cli.test/v1",
+            api_key=secret,
+            model="deepseek-chat",
+        )
 
     monkeypatch.setattr(
-        sdk_cli.YAMLModelStore,
-        "create_provider",
+        sdk_cli.GlobalModelCatalog,
+        "create",
         create_only,
     )
-    monkeypatch.setattr(
-        sdk_cli.YAMLModelStore,
-        "upsert_provider",
-        reject_upsert,
-    )
-
     result = await sdk_cli.persist_chat_bootstrap(
         home,
-        ("chat-model", "https://chat.cli.test/v1", secret),
+        ("chat-model", "https://chat.cli.test/v1", "deepseek-chat", secret),
     )
 
     output = capsys.readouterr()
     assert result == 0
     assert captured == {
-        "provider_id": "chat-model",
-        "base_url": "https://chat.cli.test/v1",
-        "api_key": secret,
+        "provider_id": "chat-model", "provider_label": "chat-model",
+        "base_url": "https://chat.cli.test/v1", "api_key": secret,
+        "model": "deepseek-chat",
     }
     assert secret not in output.out
     assert secret not in output.err
@@ -198,18 +195,18 @@ async def test_model_bootstrap_maps_authoritative_create_collision_without_secre
     home = AgentHome(tmp_path / ".bianbu-agent")
     secret = "collision-cli-secret"
 
-    async def collide(store, provider):
-        raise ValueError("record already exists: provider-chat-model")
+    async def collide(store, **values):
+        raise ValueError("model already exists: chat-model__deepseek-chat")
 
     monkeypatch.setattr(
-        sdk_cli.YAMLModelStore,
-        "create_provider",
+        sdk_cli.GlobalModelCatalog,
+        "create",
         collide,
     )
 
     result = await sdk_cli.persist_chat_bootstrap(
         home,
-        ("chat-model", "https://chat.cli.test/v1", secret),
+        ("chat-model", "https://chat.cli.test/v1", "deepseek-chat", secret),
     )
 
     output = capsys.readouterr()
@@ -228,18 +225,18 @@ async def test_model_bootstrap_maps_storage_failure_without_secret(
     home = AgentHome(tmp_path / ".bianbu-agent")
     secret = "rollback-cli-secret"
 
-    async def fail_storage(store, provider):
+    async def fail_storage(store, **values):
         raise OSError("synthetic provider write failure")
 
     monkeypatch.setattr(
-        sdk_cli.YAMLModelStore,
-        "create_provider",
+        sdk_cli.GlobalModelCatalog,
+        "create",
         fail_storage,
     )
 
     result = await sdk_cli.persist_chat_bootstrap(
         home,
-        ("chat-model", "https://chat.cli.test/v1", secret),
+        ("chat-model", "https://chat.cli.test/v1", "deepseek-chat", secret),
     )
 
     output = capsys.readouterr()
@@ -311,6 +308,8 @@ def test_documented_model_bootstrap_runs_interactively_without_exposing_secret(
         os.write(master, b"test-provider\n")
         output.extend(_read_until(master, "OpenAI-compatible Base URL: "))
         os.write(master, b"https://chat.bootstrap.test/v1\n")
+        output.extend(_read_until(master, "Model name: "))
+        os.write(master, b"deepseek-chat\n")
         output.extend(_read_until(master, "API Key: "))
         os.write(master, secret.encode() + b"\n")
         output.extend(_finish(master, process))
@@ -323,13 +322,11 @@ def test_documented_model_bootstrap_runs_interactively_without_exposing_secret(
     assert secret not in rendered
     assert secret not in " ".join(_command(home))
     assert secret not in _clean_environment().values()
-    records = tuple((home / "models").rglob("*.yaml"))
-    assert {path.relative_to(home / "models").as_posix() for path in records} == {
-        "test-provider/provider.yaml"
-    }
+    records = tuple((home / "models" / "entries").glob("*.yaml"))
+    assert [path.name for path in records] == ["test-provider__deepseek-chat.yaml"]
     payload = yaml.safe_load(records[0].read_text(encoding="utf-8"))
-    assert payload["provider"] == "test-provider"
-    assert payload["model"] == "credential"
+    assert payload["provider_id"] == "test-provider"
+    assert payload["model"] == "deepseek-chat"
     assert payload["base_url"] == "https://chat.bootstrap.test/v1"
     assert {path.stat().st_mode & 0o777 for path in records} == {0o600}
 
@@ -388,6 +385,8 @@ def test_model_bootstrap_repeated_run_fails_closed_without_overwrite(
         os.write(master, b"first-provider\n")
         _read_until(master, "OpenAI-compatible Base URL: ")
         os.write(master, b"https://first.bootstrap.test/v1\n")
+        _read_until(master, "Model name: ")
+        os.write(master, b"deepseek-chat\n")
         _read_until(master, "API Key: ")
         os.write(master, b"first-secret\n")
         _finish(master, process)

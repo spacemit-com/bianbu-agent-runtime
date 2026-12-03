@@ -6,6 +6,7 @@ from pathlib import Path
 import sys
 
 import pytest
+from tests.expert_resource_paths import starter_plugin
 
 
 @pytest.mark.asyncio
@@ -171,7 +172,7 @@ async def test_actual_command_protocol_waits_for_attested_registration(tmp_path,
     monkeypatch.setenv('BIANBU_WORKER_SOCKET', str(worker_socket))
     monkeypatch.setenv('BIANBU_WORKER_LEASE_ID', 'attested-test')
     monkeypatch.setenv('BIANBU_AGENT_MEMORY_REGISTRY_DIR', str(tmp_path))
-    plugin = Path(__file__).resolve().parents[2] / 'resources/plugins/bianbu.memory'
+    plugin = starter_plugin('bianbu.memory')
     script = tmp_path / 'prove_identity.py'
     script.write_text('''import json, os, sys
 from pathlib import Path
@@ -197,7 +198,7 @@ async def test_command_does_not_run_business_logic_when_registration_unavailable
     monkeypatch.setenv('BIANBU_WORKER_SOCKET', str(tmp_path / 'missing.sock'))
     monkeypatch.setenv('BIANBU_WORKER_LEASE_ID', 'managed')
     monkeypatch.setenv('BIANBU_AGENT_MEMORY_REGISTRY_DIR', str(tmp_path))
-    plugin = Path(__file__).resolve().parents[2] / 'resources/plugins/bianbu.memory'
+    plugin = starter_plugin('bianbu.memory')
     with pytest.raises(ValueError, match='exited with status'):
         await _execute('exec "${RUNTIME_PYTHON}" "${PLUGIN_ROOT}/scripts/after_run.py"', json.dumps({'schema_version': 1, 'metadata': {'memory_to_record': 'must not write'}}).encode(), root=plugin, workspace=tmp_path, timeout=3, data_root=tmp_path)
     assert not (tmp_path / 'memory.jsonl').exists()

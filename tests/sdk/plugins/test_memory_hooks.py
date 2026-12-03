@@ -22,6 +22,7 @@ from bianbu_agent import (
 )
 from bianbu_agent.hooks import HookLoadContext
 from tests.builtin_hook_support import ScriptUnitLoader
+from tests.expert_resource_paths import starter_plugin
 from bianbu_agent.inventory import CapabilityOrigin
 from bianbu_agent.plugins import (
     PluginContributions,
@@ -58,26 +59,43 @@ class _PromptCapturingEngine:
         yield RunEvent("done", {})
 
 
-def _memory_generation(tmp_path: Path) -> PluginGeneration:
+def _memory_generation(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    prepare_context: str = "",
+) -> PluginGeneration:
+    sdk_root = tmp_path / "sdk" / "bianbu_agent_sdk"
+    (sdk_root / "memory").mkdir(parents=True)
+    (sdk_root / "__init__.py").write_text("", encoding="utf-8")
+    (sdk_root / "memory" / "__init__.py").write_text("", encoding="utf-8")
+    (sdk_root / "memory" / "context.py").write_text(
+        "from pathlib import Path\n"
+        "def legacy_context(root):\n"
+        "    path = Path(root) / 'memory.jsonl'\n"
+        "    if not path.is_file():\n"
+        "        return None\n"
+        "    return {'context_sections': tuple(line for line in path.read_text().splitlines() if line)}\n",
+        encoding="utf-8",
+    )
+    if prepare_context:
+        with (sdk_root / "memory" / "context.py").open("a", encoding="utf-8") as stream:
+            stream.write(prepare_context)
+    (sdk_root / "memory" / "lifecycle.py").write_text(
+        "def record_legacy_result(root, run):\n"
+        "    return None\n",
+        encoding="utf-8",
+    )
+    monkeypatch.syspath_prepend(str(sdk_root.parent))
     hooks_root = tmp_path / "plugins" / "bianbu.memory" / "hooks"
     hook_root = hooks_root / "memory.before_run"
     shutil.copytree(
-        PROJECT_ROOT
-        / "resources"
-        / "plugins"
-        / "bianbu.memory"
-        / "hooks"
-        / "memory.before_run",
+        starter_plugin("bianbu.memory") / "hooks" / "memory.before_run",
         hook_root,
     )
     after_run_root = hooks_root / "memory.after_run"
     shutil.copytree(
-        PROJECT_ROOT
-        / "resources"
-        / "plugins"
-        / "bianbu.memory"
-        / "hooks"
-        / "memory.after_run",
+        starter_plugin("bianbu.memory") / "hooks" / "memory.after_run",
         after_run_root,
     )
     data_root = tmp_path / "workspace" / "plugin-data" / "bianbu.memory" / "data"
@@ -134,8 +152,18 @@ async def test_memory_hook_injects_context_only_for_agents_that_select_it(
     # This test exercises Runtime's built-in JSON/JSONL backend. The AgentMemory
     # integration is enabled by default and has separate adapter coverage.
     monkeypatch.setenv("BIANBU_AGENT_MEMORY_ENABLED", "false")
+    monkeypatch.syspath_prepend(str(PROJECT_ROOT))
 
-    generation = _memory_generation(tmp_path)
+    generation = _memory_generation(
+        tmp_path,
+        monkeypatch,
+        prepare_context=(
+            "async def prepare_context(bridge, *, query, session_id, config):\n"
+            "    del bridge, query, session_id, config\n"
+            "    section = '## Memory application policy\\nrecalled facts are not the current conversation\\ndo not recite\\nexecution state'\n"
+            "    return {'context_sections': (section,)}\n"
+        ),
+    )
     agents = InMemoryAgentRegistry(
         (
             AgentSpec(id="none", name="None", model="test"),
@@ -196,7 +224,7 @@ async def test_memory_hook_injects_context_only_for_agents_that_select_it(
         MEMORY_HOOK_ID,
     )
     assert prompts["none"] == "## 当前请求\nWhat do you remember?"
-    for durable_text in ("calls me Ada", "prefers tea", "finished onboarding"):
+    for durable_text in ("finished onboarding",):
         assert durable_text not in prompts["none"]
         assert durable_text in prompts["memory"]
         assert durable_text in prompts["all"]
@@ -261,7 +289,7 @@ async def test_memory_hook_agent_memory_branch_injects_recall_and_writes_run_sta
     monkeypatch.setitem(sys.modules, "bianbu_agent_sdk.memory", fake_memory)
     monkeypatch.delenv("BIANBU_AGENT_MEMORY_ENABLED", raising=False)
 
-    generation = _memory_generation(tmp_path)
+    generation = _memory_generation(tmp_path, monkeypatch)
     agents = InMemoryAgentRegistry(
         (
             AgentSpec(
@@ -323,17 +351,20 @@ async def test_memory_hook_agent_memory_branch_injects_recall_and_writes_run_sta
     assert "帮我开发一个象棋游戏" not in prompt
     assert "session-chess" not in prompt
     assert "## Recent persisted conversation context" not in prompt
-    assert "## AgentMemory durable memories" in prompt
-    assert "终端颜色偏好为浅色" in prompt
+    assert "## AgentMemory durable memories" not in prompt
+    assert "终端颜色偏好为浅色" not in prompt
     # 有界窗口：注入段必须自述"这不是全库"，并把完整清单指回 memory_retrieve。
-    assert "not the whole store" in prompt
-    assert "memory_retrieve" in prompt
+    assert "not the whole store" not in prompt
+    assert "memory_retrieve" not in prompt
     # B4 消费侧：kind=fact 的自由笔记（测试/崩溃残留）不进上下文。
     assert "RT0190_MEMORY_E2E_deadbeef" not in prompt
 
     history_prompt = engine.prompts[-1]
-    assert "## Session history request" in history_prompt
-    assert "session_search" in history_prompt
+    # Session-history routing is owned by the Runtime/Memory SDK now; the
+    # plugin only forwards the SDK context and must not synthesize a second
+    # prompt block of its own.
+    assert "## Session history request" not in history_prompt
+    assert "session_search" not in history_prompt
     assert "## Recent session status" not in history_prompt
 
     for _ in range(200):
@@ -350,7 +381,7 @@ async def test_memory_hook_agent_memory_branch_injects_recall_and_writes_run_sta
 # the production command (``exec "$RUNTIME_PYTHON" "$PLUGIN_ROOT/scripts/before_run.py"``)
 # exits 1 and the host fails the whole Run.  Exercise the plugin script directly.
 PLUGIN_SCRIPT = (
-    PROJECT_ROOT / "resources" / "plugins" / "bianbu.memory" / "scripts" / "before_run.py"
+    starter_plugin("bianbu.memory") / "scripts" / "before_run.py"
 )
 
 

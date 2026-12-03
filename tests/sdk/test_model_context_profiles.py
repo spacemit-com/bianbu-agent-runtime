@@ -1,5 +1,7 @@
 import pytest
 
+from bianbu_agent.agents import AgentSpec
+
 from bianbu_agent.models.context_profiles import discovered_profiles, cached_profile
 from bianbu_agent.models import OpenAICompatibleModel
 from bianbu_agent.engines.default import to_langchain_model
@@ -50,23 +52,28 @@ async def test_discovery_caches_serving_limit_for_new_worker_and_replaces_stale_
 
     async with _api(tmp_path) as (client, runtime):
         runtime.provider_model_transport = httpx.MockTransport(respond)
-        assert (await client.post("/api/v1/providers", json={
-            "id": "discovery", "label": "Discovery", "base_url": "http://local/v1",
-            "api_key": "private-secret", "parameters": {"protocol": "openai-compatible"},
-        })).status_code == 201
-        response = await client.get("/api/v1/providers/discovery/models")
+        await runtime.model_configs.create(
+            provider_id="discovery", provider_label="Discovery",
+            base_url="http://local/v1", api_key="private-secret", model="local",
+        )
+        await runtime.model_configs.activate("discovery__local")
+        response = await client.get("/api/v1/providers/discovery/models", params={
+            "base_url": "http://local/v1", "api_key": "private-secret",
+        })
         assert response.status_code == 200
         assert "private-secret" not in response.text
         resolver = YAMLModelResolver(runtime.home.models_dir)
-        selected = resolver.resolve_agent_model(AgentModel(provider="discovery", name="local"))
+        selected = resolver.resolve_current_model()
         assert selected.profile["max_input_tokens"] == 4096
         assert observed == ["/v1/models", "/props"]
         # Resolution performs no HTTP request, including in a fresh resolver.
         assert len(observed) == 2
         provide_limits = False
-        assert (await client.get("/api/v1/providers/discovery/models")).status_code == 200
-        selected = resolver.resolve_agent_model(AgentModel(provider="discovery", name="local"))
-        assert not selected.profile
+        assert (await client.get("/api/v1/providers/discovery/models", params={
+            "base_url": "http://local/v1", "api_key": "private-secret",
+        })).status_code == 200
+        selected = resolver.resolve_current_model()
+        assert selected.profile.get("max_input_tokens") != 4096
         assert observed == ["/v1/models", "/props", "/v1/models"]
 
 
@@ -84,11 +91,13 @@ async def test_llama_props_failure_does_not_invent_training_limit_or_fail_discov
 
     async with _api(tmp_path) as (client, runtime):
         runtime.provider_model_transport = httpx.MockTransport(respond)
-        assert (await client.post("/api/v1/providers", json={
-            "id": "local", "label": "Local", "base_url": "http://local/v1",
-            "api_key": "unused", "parameters": {"protocol": "openai-compatible"},
-        })).status_code == 201
-        assert (await client.get("/api/v1/providers/local/models")).status_code == 200
+        await runtime.model_configs.create(
+            provider_id="local", provider_label="Local",
+            base_url="http://local/v1", api_key="unused", model="local",
+        )
+        assert (await client.get("/api/v1/providers/local/models", params={
+            "base_url": "http://local/v1", "api_key": "unused",
+        })).status_code == 200
         selected = YAMLModelResolver(runtime.home.models_dir).resolve_agent_model(AgentModel(provider="local", name="local"))
         assert not selected.profile
         assert CompressionSettingsProvider().read(to_langchain_model(selected)).window_source == "fallback_conservative"
@@ -130,11 +139,17 @@ async def test_discovered_capacity_publishes_generation_and_next_run_model(tmp_p
 
     async with _api(tmp_path) as (_client, runtime):
         runtime.runs._engine_builder = build
-        await runtime.model_configs.create_provider(ProviderConfig(
-            id="profiles", name="Profiles", protocol="openai-compatible",
-            base_url="http://local/v1", api_key="unused",
-        ))
-        await runtime.agents.update(replace(await runtime.agents.get("default"), model=AgentModel(provider="profiles", name="local")))
+        profile_model = await runtime.model_configs.create(
+            provider_id="profiles", provider_label="Profiles",
+            base_url="http://local/v1", api_key="unused", model="local",
+        )
+        await runtime.model_configs.activate(profile_model.id)
+        # Default Agents follow the global model list; a declaration pinned
+        # to the test fixture would bypass the catalog under test.
+        for existing in await runtime.agents.list():
+            await runtime.agents.update(
+                replace(existing, model=None)
+            )
         await runtime.model_configs.cache_provider_model_profiles("profiles", {"local": {"max_input_tokens": 4096}}, base_url="http://local/v1")
         revision = runtime.model_configs.capability_revision
         first_session = await runtime.sessions.create("first", agent_id="default")

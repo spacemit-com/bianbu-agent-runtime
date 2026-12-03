@@ -63,10 +63,11 @@ def test_syscall_policy_get_preserves_securityd_snapshot(monkeypatch):
 def test_syscall_policy_update_forwards_agent_arch_and_additions(monkeypatch):
     calls = []
     monkeypatch.setattr(
-        security,
-        "_call_client",
-        lambda method, *args, **kwargs: calls.append((method, args))
-        or {"policy_version": 8, "additions": ["setns"]},
+        security, "_call_client",
+        lambda method, *args, **kwargs: (
+            {"syscall_managed": True} if method == "get_syscall_policy" else
+            calls.append((method, args)) or {"policy_version": 8, "additions": ["setns"]}
+        ),
     )
 
     result = security._invoke_sync(
@@ -81,9 +82,11 @@ def test_syscall_policy_update_forwards_agent_arch_and_additions(monkeypatch):
 def test_syscall_policy_reset_forwards_agent_and_arch(monkeypatch):
     calls = []
     monkeypatch.setattr(
-        security,
-        "_call_client",
-        lambda method, *args, **kwargs: calls.append((method, args)) or {"policy_version": 9},
+        security, "_call_client",
+        lambda method, *args, **kwargs: (
+            {"syscall_managed": True} if method == "get_syscall_policy" else
+            calls.append((method, args)) or {"policy_version": 9}
+        ),
     )
 
     result = security._invoke_sync(
@@ -123,13 +126,15 @@ def test_syscall_audit_maps_runtime_lease_events_to_selected_agent(monkeypatch):
 def test_syscall_operations_default_to_x86_64(monkeypatch, operation, params):
     calls = []
     monkeypatch.setattr(
-        security,
-        "_call_client",
-        lambda method, *args, **kwargs: calls.append((method, args)) or {},
+        security, "_call_client",
+        lambda method, *args, **kwargs: (
+            {"syscall_managed": True} if method == "get_syscall_policy" and operation != "syscall-policy.get.v1" else
+            calls.append((method, args)) or {}
+        ),
     )
     security._invoke_sync(operation, params)
 
-    args = calls[0][1]
+    args = calls[-1][1]
     if operation == "syscall-policy.agent.update.v1":
         assert args[1] == "x86_64"
     else:
@@ -202,7 +207,7 @@ def test_syscall_operations_default_to_the_host_arch(monkeypatch):
 
         def get_syscall_policy(self, agent_id, arch):
             calls.append(("get", agent_id, arch))
-            return {"arch": arch}
+            return {"arch": arch, "syscall_managed": True}
 
         def set_agent_syscall_policy(self, agent_id, arch, additions):
             calls.append(("update", agent_id, arch, tuple(additions)))
@@ -223,6 +228,8 @@ def test_syscall_operations_default_to_the_host_arch(monkeypatch):
     assert calls == [
         ("catalog", "riscv64"),
         ("get", "agent.demo", "riscv64"),
+        ("get", "agent.demo", "riscv64"),
         ("update", "agent.demo", "riscv64", ("ptrace",)),
+        ("get", "agent.demo", "riscv64"),
         ("reset", "agent.demo", "riscv64"),
     ]

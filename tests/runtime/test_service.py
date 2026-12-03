@@ -21,7 +21,6 @@ from bianbu_agent import (
     InMemoryAgentRegistry,
 )
 from bianbu_agent.api.contracts import ExecutionView
-from bianbu_agent.errors import AgentValidationError
 from bianbu_agent.mcp.managed import ManagedMCPDefinition, write_managed_mcp_package
 from bianbu_agent.models import YAMLModelResolver
 from bianbu_agent.models import YAMLModelStore, ModelConfig
@@ -1575,10 +1574,16 @@ async def test_product_run_does_not_fallback_to_legacy_default_model(
     )
     await runtime.start()
     try:
-        with pytest.raises(AgentValidationError, match="agent_model_required"):
+        # The Run is admitted so BEFORE_RUN Hooks can answer local commands;
+        # a prompt that really needs the model fails with the stable code.
+        result = await (
             await runtime.runs.run(
                 "session", "must not execute", agent_id="default"
             )
+        ).wait()
+        assert result.status == "failed"
+        assert result.error is not None
+        assert result.error.code == "global_model_required"
     finally:
         await runtime.close()
 

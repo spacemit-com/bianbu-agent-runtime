@@ -28,6 +28,7 @@ from bianbu_agent import (
     YAMLModelStore,
 )
 from bianbu_agent.skills import SkillPackageManager
+from bianbu_agent.models.catalog import GlobalModelCatalog
 
 
 _PRESET_TOOLS = (
@@ -73,7 +74,7 @@ async def _running_console(
         name_zh="起步专家",
         description="Starter agent",
         soul="Be useful",
-        model=AgentModel("browser", "agent-browser") if configured else None,
+        model=None,
         tools=("*",),
         skills=("*",),
         metadata={"avatar": "🤖"},
@@ -82,14 +83,12 @@ async def _running_console(
     providers = YAMLModelStore(home.models_dir)
     await providers.open()
     if configured:
-        await providers.upsert_provider(
-            ProviderConfig(
-                id="browser",
-                name="Browser",
-                protocol="openai-compatible",
-                base_url="https://model.test/v1",
-                api_key="secret",
-            )
+        catalog = GlobalModelCatalog(home.models_dir)
+        await catalog.open()
+        await catalog.create(
+            provider_id="browser", provider_label="Browser",
+            base_url="https://model.test/v1", api_key="secret",
+            model="agent-browser",
         )
     await providers.close()
     skill_root = tmp_path / "skill-source" / "status-guide"
@@ -171,7 +170,6 @@ async def test_agent_editor_owns_no_security_configuration(
                     await expect(page.locator(selector)).to_have_count(0)
 
                 await page.locator("#agent-form-name").fill("Guarded Researcher")
-                await page.locator("#agent-form-model-name").fill("agent-browser")
                 await page.locator("#agent-editor-save").click()
                 await expect(page.locator("#agent-editor-overlay")).to_be_hidden()
 
@@ -208,20 +206,13 @@ async def test_model_less_selected_agent_persistently_guides_setup(
 
                 reminder = page.locator("#model-setup-required")
                 await expect(reminder).to_be_visible()
-                await expect(reminder).to_contain_text("当前 Agent 尚未配置模型")
-                await expect(reminder).to_contain_text("添加服务商并填写 API Key")
-                await expect(reminder).to_contain_text("为当前 Agent 选择模型")
-                await expect(page.locator("#chat-input")).to_be_disabled()
+                await expect(reminder).to_contain_text("API Key 未配置")
+                # Local commands must stay usable without a model.
+                await expect(page.locator("#chat-input")).to_be_enabled()
 
                 await page.locator("#model-setup-provider").click()
                 await expect(page.locator("#view-models")).to_have_class(
                     re.compile(r"\bactive\b")
-                )
-                await page.locator('[data-view="chat"]').click()
-                await page.locator("#model-setup-agent").click()
-                await expect(page.locator("#agent-editor-overlay")).to_be_visible()
-                await expect(page.locator("#agent-form-name")).to_have_value(
-                    "Starter"
                 )
             finally:
                 await browser.close()
@@ -233,7 +224,7 @@ async def test_agent_editor_saves_without_model_then_guides_setup(
 ) -> None:
     async with _running_console(
         tmp_path,
-        configured=True,
+        configured=False,
         include_default_tools=True,
     ) as environment:
         base_url, home = environment
@@ -259,7 +250,8 @@ async def test_agent_editor_saves_without_model_then_guides_setup(
                 await expect(card.locator(".agent-card-use")).to_be_enabled()
                 await card.locator(".agent-card-use").click()
                 await expect(page.locator("#model-setup-required")).to_be_visible()
-                await expect(page.locator("#chat-input")).to_be_disabled()
+                await expect(page.locator("#model-setup-required")).to_contain_text("API Key 未配置")
+                await expect(page.locator("#chat-input")).to_be_enabled()
             finally:
                 await browser.close()
 

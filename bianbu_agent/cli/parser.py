@@ -141,7 +141,7 @@ serve / worker 是 Runtime 服务启动入口。
     agent_verify = agent_actions.add_parser("verify", help="校验资源文件结构与内容")
     agent_verify.add_argument("agent_id")
 
-    model = resources.add_parser("model", help="配置模型与 Provider")
+    model = resources.add_parser("model", help="配置全局模型列表")
     model_actions = model.add_subparsers(dest="action", required=True)
     model_actions.add_parser("list", help="列出已安装资源")
     model_create = model_actions.add_parser("create", help="创建资源文件")
@@ -149,7 +149,10 @@ serve / worker 是 Runtime 服务启动入口。
     model_create.add_argument("provider")
     model_create.add_argument("model")
     model_create.add_argument("--base-url", default="")
-    model_actions.add_parser("bootstrap-chat", help="交互填写并保存 Provider 配置")
+    model_create.add_argument("--api-key", default="")
+    model_actions.add_parser("bootstrap-chat", help="交互创建首个全局模型")
+    model_activate = model_actions.add_parser("activate", help="选择当前全局模型")
+    model_activate.add_argument("model_id")
     for action in ("show", "remove"):
         command = model_actions.add_parser(action, help={"show": "查看模型配置（隐藏凭据）", "remove": "移除模型"}[action])
         command.add_argument("model_id")

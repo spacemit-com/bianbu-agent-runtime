@@ -21,9 +21,10 @@ import pytest
 
 from bianbu_agent.hooks import HookLoadContext
 from tests.builtin_hook_support import ScriptUnitLoader
+from tests.expert_resource_paths import starter_plugin
 from bianbu_agent.plugins import RunContext
 
-ROOT = Path(__file__).resolve().parents[3] / 'resources/plugins/bianbu.bibit.intent'
+ROOT = starter_plugin("bianbu.bibit.intent")
 
 
 def _free_port() -> int:

@@ -138,11 +138,12 @@ async def test_injected_plugin_manager_refreshes_after_model_commit(
     await sdk.start()
     try:
         initial_generation = manager.current_generation
-        await sdk.model_configs.create_project_capability(
-            capability="vision",
-            model="fixture-vision",
+        await sdk.model_configs.create(
+            provider_id="vision",
+            provider_label="Vision",
             base_url="https://vision.example.test/v1",
             api_key="fixture-vision-secret",
+            model="fixture-vision",
         )
 
         assert manager.current_generation.id > initial_generation.id

@@ -1,0 +1,9 @@
+# 与上面的 deepseek__deepseek-chat 模型名相同，但属于不同服务商，因此是两个模型。
+schema_version: 1
+id: openrouter__deepseek-chat
+provider_id: openrouter
+provider_label: OpenRouter
+protocol: openai-compatible
+base_url: https://openrouter.ai/api/v1
+api_key: sk-example-openrouter
+model: deepseek-chat

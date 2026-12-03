@@ -127,6 +127,24 @@ class TestClassification:
     def test_plain_exception_keeps_run_failed(self):
         assert classify_run_exception(RuntimeError("boom"))["code"] == "run_failed"
 
+    def test_missing_global_model_reports_api_key_action(self):
+        from bianbu_agent.errors import ModelResolutionError
+
+        got = classify_run_exception(ModelResolutionError("global_model_required"))
+        assert got["code"] == "global_model_required"
+        assert "API Key" in got["message"]
+        assert got["retryable"] is False
+
+    def test_other_model_resolution_errors_keep_their_reason(self):
+        """A broken pinned model is a declaration bug, not a missing API Key."""
+        from bianbu_agent.errors import ModelResolutionError
+
+        got = classify_run_exception(
+            ModelResolutionError("global model is unavailable: p/m")
+        )
+        assert got["code"] == "run_failed"
+        assert "global model is unavailable" in got["message"]
+
     def test_plain_permission_error_not_misread(self):
         """文件权限不足这类普通 PermissionError 不该被当成安全拦截 ——
         否则前端会提示"去配置台授权能力"，而问题在文件系统。"""

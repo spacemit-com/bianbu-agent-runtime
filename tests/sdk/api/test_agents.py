@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+import json
 from pathlib import Path
 
 import httpx
@@ -11,24 +12,10 @@ from langchain_core.messages import AIMessage
 from bianbu_agent import AgentSpec, BianbuAgentRuntime, RuntimeConfig
 from bianbu_agent.server.app import create_app
 from bianbu_agent.api.agents import _availability
-from bianbu_agent.agents import AgentModel
-from bianbu_agent.models.providers import ProviderConfig
+from bianbu_agent.agents import AgentModel, AgentPackageManager
+from bianbu_agent.home import AgentHome
 from bianbu_agent.provisioning import AGENT_ID_PATTERN
 from tests.sdk.api.test_runs import _api, _graph_api
-
-
-def test_agent_availability_accepts_record_id_provider_alias() -> None:
-    spec = AgentSpec(
-        id="default", name="Default",
-        model=AgentModel(provider="custom:chat", name="qwen3:0.6b"),
-    )
-    provider = ProviderConfig(
-        id="custom-provider-chat", name="CHAT", protocol="openai-compatible",
-        base_url="http://127.0.0.1:11434/v1", api_key="ollama",
-    )
-    assert _availability(spec, {provider.id: provider}) == {
-        "available": True, "unavailable_reason": "", "missing_powers": []
-    }
 
 
 @asynccontextmanager
@@ -42,6 +29,10 @@ async def _file_backed_api(root: Path):
     )
     runtime.agent_packages.create(AgentSpec(id="default", name="Default"))
     await runtime.start()
+    await runtime.model_configs.create(
+        provider_id="test", provider_label="Test",
+        base_url="https://model.test/v1", api_key="test-secret", model="default",
+    )
     try:
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=create_app(runtime, manage_lifespan=False)),
@@ -116,7 +107,8 @@ async def test_agents_retire_an_unloadable_user_record(
 async def test_agents_share_one_read_write_resource_namespace(tmp_path: Path) -> None:
     """Agent reads and writes share the single public versioned API."""
 
-    async with _api(tmp_path) as (client, _):
+    async with _api(tmp_path) as (client, runtime):
+        (runtime.home.models_dir / "index.yaml").unlink(missing_ok=True)
         listing = await client.get("/api/v1/agents")
         detail = await client.get("/api/v1/agents/writer")
 
@@ -131,25 +123,9 @@ async def test_agent_create_assigns_platform_agent_id(tmp_path: Path) -> None:
     """Every HTTP-created Agent receives the platform-owned ID format."""
 
     async with _api(tmp_path) as (client, _):
-        assert (
-            await client.post(
-                "/api/v1/providers",
-                json={
-                    "id": "generated-id-provider",
-                    "base_url": "https://model.test/v1",
-                    "api_key": "secret",
-                },
-            )
-        ).status_code == 201
         created = await client.post(
             "/api/v1/agents",
-            json={
-                "name": "Generated ID",
-                "model": {
-                    "provider": "generated-id-provider",
-                    "name": "chat",
-                },
-            },
+            json={"name": "Generated ID"},
         )
 
     assert created.status_code == 201
@@ -162,19 +138,7 @@ async def test_agents_create_patch_and_delete_without_erasing_omitted_fields(
 ) -> None:
     """An Agent PATCH changes only explicitly supplied fields."""
 
-    async with _graph_api(tmp_path, plugins=("*",)) as (client, _, _):
-        assert (
-            await client.post(
-                "/api/v1/providers",
-                json={
-                    "id": "editor-provider",
-                    "label": "Editor Provider",
-                    "base_url": "https://model.test/v1",
-                    "api_key": "secret",
-                    "parameters": {"protocol": "openai-compatible"},
-                },
-            )
-        ).status_code == 201
+    async with _graph_api(tmp_path, plugins=("*",)) as (client, runtime, _):
         created = await client.post(
             "/api/v1/agents",
             json={
@@ -182,7 +146,6 @@ async def test_agents_create_patch_and_delete_without_erasing_omitted_fields(
                 "name_zh": "编辑专家",
                 "description": "Original description",
                 "soul": "Keep sources",
-                "model": {"provider": "editor-provider", "name": "editor-model"},
                 "permissions": {
                     "level": "L2",
                     "network": {"mode": "allowlist", "domains": []},
@@ -202,11 +165,7 @@ async def test_agents_create_patch_and_delete_without_erasing_omitted_fields(
         assert item["name_zh"] == "编辑专家"
         assert item["description"] == "Revised description"
         assert item["soul"] == "Keep sources"
-        assert item["model"] == {
-            "provider": "editor-provider",
-            "name": "editor-model",
-            "effort": "low",
-        }
+        assert item["model"] is None
         assert item["tools"] == []
         assert item["skills"] == []
         assert item["permissions"] == {
@@ -223,11 +182,13 @@ async def test_agents_create_patch_and_delete_without_erasing_omitted_fields(
         unchanged = await client.get(f"/api/v1/agents/{agent_id}")
         assert unchanged.json()["data"]["name"] == "Editor"
 
+        (runtime.home.models_dir / "index.yaml").unlink(missing_ok=True)
         cleared_model = await client.patch(
             f"/api/v1/agents/{agent_id}", json={"model": None}
         )
         assert cleared_model.status_code == 200
-        assert cleared_model.json()["data"]["unavailable_reason"] == "agent_model_required"
+        assert cleared_model.json()["data"]["unavailable_reason"] == ""
+        assert cleared_model.json()["data"]["model_required"] is True
         unchanged_model = await client.get(f"/api/v1/agents/{agent_id}")
         assert unchanged_model.json()["data"]["model"] is None
 
@@ -297,24 +258,9 @@ async def test_agent_avatar_is_stored_served_and_deleted_with_its_agent(
 
     png = b"\x89PNG\r\n\x1a\nagent-avatar"
     async with _file_backed_api(tmp_path) as (client, runtime):
-        assert (
-            await client.post(
-                "/api/v1/providers",
-                json={
-                    "id": "avatar-provider",
-                    "label": "Avatar Provider",
-                    "base_url": "https://model.test/v1",
-                    "api_key": "secret",
-                    "parameters": {"protocol": "openai-compatible"},
-                },
-            )
-        ).status_code == 201
         created = await client.post(
             "/api/v1/agents",
-            json={
-                "name": "Portrait",
-                "model": {"provider": "avatar-provider", "name": "chat"},
-            },
+            json={"name": "Portrait"},
         )
         assert created.status_code == 201
         agent_id = created.json()["data"]["id"]
@@ -421,7 +367,7 @@ async def test_removed_admin_model_file_and_avatar_routes_are_absent(
     async with _api(tmp_path) as (client, _):
         responses = [
             await client.get("/api/admin/v1/agents"),
-            await client.get("/api/v1/models"),
+            await client.get("/api/v1/files/removed"),
             await client.get("/api/v1/capability-bindings"),
             await client.get("/api/v1/files", params={"path": "anything"}),
             await client.get("/api/v1/avatars"),
@@ -448,141 +394,11 @@ async def test_any_agent_can_be_deleted_and_legacy_agent_paths_are_absent(
 
 
 @pytest.mark.asyncio
-async def test_agent_structured_model_and_mcps_round_trip_and_validate_provider(
-    tmp_path: Path,
-) -> None:
-    """Dropping provider/name or MCP fields must break Agent-owned execution config."""
-
-    async with _api(tmp_path) as (client, _):
-        provider = await client.post(
-            "/api/v1/providers",
-            json={
-                "id": "openrouter",
-                "label": "OpenRouter",
-                "base_url": "https://openrouter.test/v1",
-                "api_key": "provider-secret",
-                "parameters": {"protocol": "openai-compatible"},
-            },
-        )
-        assert provider.status_code == 201
-
-        created = await client.post(
-            "/api/v1/agents",
-            json={
-                "name": "Researcher",
-                "model": {"provider": "openrouter", "name": "qwen/qwen3"},
-                "mcps": [],
-            },
-        )
-        missing_provider = await client.post(
-            "/api/v1/agents",
-            json={
-                "name": "Orphan",
-                "model": {"provider": "missing", "name": "model"},
-                "mcps": [],
-            },
-        )
-
-    assert created.status_code == 201
-    assert created.json()["data"]["model"] == {
-        "provider": "openrouter",
-        "name": "qwen/qwen3",
-        "effort": "low",
-    }
-    assert created.json()["data"]["mcps"] == []
-    assert missing_provider.status_code == 422
-    assert missing_provider.json()["error"]["code"] == "validation_error"
-
-
-@pytest.mark.asyncio
-async def test_agent_model_effort_defaults_to_low_and_round_trips(tmp_path: Path) -> None:
-    """Effort is part of the persisted model selection, not a transient option."""
-
-    async with _api(tmp_path) as (client, _):
-        assert (
-            await client.post(
-                "/api/v1/providers",
-                json={
-                    "id": "effort-provider",
-                    "base_url": "https://model.test/v1",
-                    "api_key": "secret",
-                    "parameters": {"protocol": "openai-compatible"},
-                },
-            )
-        ).status_code == 201
-
-        defaulted = await client.post(
-            "/api/v1/agents",
-            json={
-                "name": "Defaulted Effort",
-                "model": {"provider": "effort-provider", "name": "chat"},
-            },
-        )
-        selected = await client.post(
-            "/api/v1/agents",
-            json={
-                "name": "Selected Effort",
-                "model": {
-                    "provider": "effort-provider",
-                    "name": "chat",
-                    "effort": "max",
-                },
-            },
-        )
-        assert selected.status_code == 201, selected.text
-        agent_id = selected.json()["data"]["id"]
-
-        renamed = await client.patch(
-            f"/api/v1/agents/{agent_id}",
-            json={"model": {"provider": "effort-provider", "name": "chat-v2"}},
-        )
-        lowered = await client.patch(
-            f"/api/v1/agents/{agent_id}",
-            json={
-                "model": {
-                    "provider": "effort-provider",
-                    "name": "chat-v2",
-                    "effort": "off",
-                }
-            },
-        )
-        invalid = await client.post(
-            "/api/v1/agents",
-            json={
-                "name": "Invalid Effort",
-                "model": {
-                    "provider": "effort-provider",
-                    "name": "chat",
-                    "effort": "medium",
-                },
-            },
-        )
-
-    assert defaulted.status_code == 201, defaulted.text
-    assert defaulted.json()["data"]["model"] == {
-        "provider": "effort-provider",
-        "name": "chat",
-        "effort": "low",
-    }
-    assert selected.json()["data"]["model"]["effort"] == "max"
-    # An older client that only changes provider/name must not reset effort.
-    assert renamed.status_code == 200, renamed.text
-    assert renamed.json()["data"]["model"] == {
-        "provider": "effort-provider",
-        "name": "chat-v2",
-        "effort": "max",
-    }
-    assert lowered.status_code == 200, lowered.text
-    assert lowered.json()["data"]["model"]["effort"] == "off"
-    assert invalid.status_code == 422
-    assert invalid.json()["error"]["code"] == "validation_error"
-
-
-@pytest.mark.asyncio
 async def test_agent_create_and_patch_allow_model_to_be_configured_later(tmp_path: Path) -> None:
     """Model-less experts persist with an actionable unavailable reason."""
 
-    async with _api(tmp_path) as (client, _):
+    async with _api(tmp_path) as (client, runtime):
+        (runtime.home.models_dir / "index.yaml").unlink(missing_ok=True)
         missing = await client.post(
             "/api/v1/agents",
             json={"name": "Missing Model"},
@@ -599,15 +415,24 @@ async def test_agent_create_and_patch_allow_model_to_be_configured_later(tmp_pat
     for response in (missing, null, cleared):
         assert response.status_code in {200, 201}
         assert response.json()["data"]["model"] is None
-        assert response.json()["data"]["available"] is False
-        assert response.json()["data"]["unavailable_reason"] == "agent_model_required"
+        assert response.json()["data"]["available"] is True
+        assert response.json()["data"]["unavailable_reason"] == ""
+        assert response.json()["data"]["model_required"] is True
 
 
 @pytest.mark.asyncio
 async def test_legacy_string_agent_projects_null_and_diagnostic_state(tmp_path: Path) -> None:
-    """Legacy model IDs may be diagnosed but can never leak as the current schema."""
+    """Legacy model IDs remain diagnosed, but the current model is global."""
 
     async with _api(tmp_path) as (client, runtime):
+        await client.post(
+            "/api/v1/models",
+            json={
+                "provider_id": "test", "provider_label": "Test",
+                "base_url": "https://model.test/v1", "api_key": "secret",
+                "name": "model",
+            },
+        )
         await runtime._agent_store.update(
             __import__("bianbu_agent").AgentSpec(
                 id="writer",
@@ -620,11 +445,43 @@ async def test_legacy_string_agent_projects_null_and_diagnostic_state(tmp_path: 
 
     assert response.status_code == 200
     assert response.json()["data"]["model"] is None
-    assert response.json()["data"]["available"] is False
-    assert response.json()["data"]["unavailable_reason"] == "agent_model_required"
+    assert response.json()["data"]["available"] is True
+    assert response.json()["data"]["unavailable_reason"] == ""
 
 
-@pytest.mark.asyncio
+def test_one_unreadable_private_power_does_not_hide_the_expert_list(
+    tmp_path: Path,
+) -> None:
+    """A broken private Power must degrade that Expert, not the whole catalog."""
+
+    from types import SimpleNamespace
+
+    from bianbu_agent.agents import AgentPackageManager
+    from bianbu_agent.api.capabilities import control_catalog_snapshot
+    from bianbu_agent.home import AgentHome
+
+    home = AgentHome(tmp_path / ".bianbu-agent").prepare()
+    packages = AgentPackageManager(home)
+    packages.create(AgentSpec(id="broken", name="Broken"))
+    package = home.agents_dir / "broken"
+    (package / "mcp").mkdir(parents=True)
+    (package / "mcp" / "bad.json").write_text(
+        json.dumps({"transport": "ftp", "url": "ftp://example.test"}),
+        encoding="utf-8",
+    )
+
+    runtime = SimpleNamespace(
+        config=RuntimeConfig(data_dir=home.root),
+        agent_packages=packages,
+    )
+
+    snapshot = control_catalog_snapshot(runtime, "broken")
+
+    # The catalog still answers; the unreadable Power is simply not listed.
+    assert isinstance(snapshot["capabilities"]["skill"], list)
+    assert all(item["id"] != "bad" for item in snapshot["capabilities"]["tool"])
+
+
 async def test_agent_view_reports_preexisting_missing_capability(tmp_path: Path) -> None:
     """An out-of-band package deletion stays visible without blocking the Agent.
 
@@ -633,21 +490,18 @@ async def test_agent_view_reports_preexisting_missing_capability(tmp_path: Path)
     """
 
     async with _api(tmp_path) as (client, runtime):
-        assert (
-            await client.post(
-                "/api/v1/providers",
-                json={
-                    "id": "bound",
-                    "base_url": "https://model.test/v1",
-                    "api_key": "secret",
-                },
-            )
-        ).status_code == 201
+        await client.post(
+            "/api/v1/models",
+            json={
+                "provider_id": "test", "provider_label": "Test",
+                "base_url": "https://model.test/v1", "api_key": "secret",
+                "name": "model",
+            },
+        )
         await runtime._agent_store.update(
             __import__("bianbu_agent").AgentSpec(
                 id="writer",
                 name="Writer",
-                model=__import__("bianbu_agent").AgentModel("bound", "chat"),
                 skills=("deleted-skill",),
             )
         )
@@ -679,61 +533,6 @@ def test_agent_openapi_uses_typed_item_and_collection_envelopes() -> None:
 
 
 @pytest.mark.asyncio
-async def test_provider_delete_reports_agent_references(tmp_path: Path) -> None:
-    """Deleting an Agent-owned provider must not orphan runtime model selection."""
-
-    async with _api(tmp_path) as (client, _):
-        assert (
-            await client.post(
-                "/api/v1/providers",
-                json={
-                    "id": "bound",
-                    "label": "Bound",
-                    "base_url": "https://model.test/v1",
-                    "api_key": "secret",
-                    "parameters": {"protocol": "openai-compatible"},
-                },
-            )
-        ).status_code == 201
-        created = await client.post(
-            "/api/v1/agents",
-            json={
-                "name": "Bound Agent",
-                "model": {"provider": "bound", "name": "chat-model"},
-            },
-        )
-        assert created.status_code == 201
-        agent_id = created.json()["data"]["id"]
-
-        conflict = await client.delete("/api/v1/providers/bound")
-
-    assert conflict.status_code == 409
-    assert conflict.json() == {
-        "error": {
-            "code": "provider_in_use",
-            # The message names the Expert, because ``agent_id`` is a content
-            # hash and a refusal that only quotes it is unactionable.
-            "message": (
-                f"服务商 bound 正在被专家使用：Bound Agent（{agent_id}）。"
-                "请先在这些专家里换用其它服务商或删除这些专家，再删除该服务商。"
-            ),
-            "details": {
-                "provider_id": "bound",
-                "agent_ids": [agent_id],
-                "agents": [
-                    {
-                        "id": agent_id,
-                        "name": "Bound Agent",
-                        "name_zh": "",
-                        "name_en": "",
-                    }
-                ],
-            },
-        }
-    }
-
-
-@pytest.mark.asyncio
 async def test_deleting_a_missing_expert_or_provider_names_the_resource(
     tmp_path: Path,
 ) -> None:
@@ -747,7 +546,6 @@ async def test_deleting_a_missing_expert_or_provider_names_the_resource(
 
     async with _api(tmp_path) as (client, _):
         missing_agent = await client.delete("/api/v1/agents/com.bianbu.gone")
-        missing_provider = await client.delete("/api/v1/providers/custom:gone")
 
     assert missing_agent.status_code == 404
     assert missing_agent.json() == {
@@ -757,131 +555,6 @@ async def test_deleting_a_missing_expert_or_provider_names_the_resource(
             "details": {"kind": "agent", "id": "com.bianbu.gone"},
         }
     }
-    assert missing_provider.status_code == 404
-    assert missing_provider.json() == {
-        "error": {
-            "code": "not_found",
-            "message": "找不到服务商 custom:gone，它可能已被删除。",
-            "details": {"kind": "provider", "id": "custom:gone"},
-        }
-    }
-
-
-@pytest.mark.asyncio
-async def test_provider_model_discovery_uses_secret_without_exposing_it(
-    tmp_path: Path,
-) -> None:
-    """Provider discovery must call the upstream subresource with stored auth."""
-
-    def respond(request: httpx.Request) -> httpx.Response:
-        assert str(request.url) == "https://model.test/v1/models"
-        assert request.headers["Authorization"] == "Bearer provider-secret"
-        return httpx.Response(
-            200,
-            json={"data": [{"id": "model-b"}, {"id": "model-a"}]},
-        )
-
-    async with _api(tmp_path) as (client, runtime):
-        runtime.provider_model_transport = httpx.MockTransport(respond)
-        assert (
-            await client.post(
-                "/api/v1/providers",
-                json={
-                    "id": "discovery",
-                    "label": "Discovery",
-                    "base_url": "https://model.test/v1",
-                    "api_key": "provider-secret",
-                    "parameters": {"protocol": "openai-compatible"},
-                },
-            )
-        ).status_code == 201
-
-        response = await client.get(
-            "/api/v1/providers/discovery/models"
-        )
-
-    assert response.status_code == 200
-    assert response.json() == {
-        "data": [
-            {"id": "model-a", "name": "model-a"},
-            {"id": "model-b", "name": "model-b"},
-        ]
-    }
-    assert "provider-secret" not in response.text
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("failure,status,code", [
-    (httpx.ConnectTimeout("timed out"), 504, "provider_timeout"),
-    (httpx.ConnectError("Connection refused"), 502, "provider_connection_failed"),
-])
-async def test_provider_model_discovery_exposes_timeout_and_connection_reasons(
-    tmp_path: Path, failure: Exception, status: int, code: str,
-) -> None:
-    """控制台拉模型列表失败时要说清是超时还是连不上。
-
-    以前一律 422 validation_error + 英文 "provider model discovery timed out"，
-    控制台又折叠成「无法获取模型列表，请手动输入模型名称」—— 用户分不清
-    是网络、地址写错，还是 Key 过期。
-    """
-
-    def respond(request: httpx.Request) -> httpx.Response:
-        raise failure
-
-    async with _api(tmp_path) as (client, runtime):
-        runtime.provider_model_transport = httpx.MockTransport(respond)
-        assert (
-            await client.post(
-                "/api/v1/providers",
-                json={
-                    "id": "deadprovider",
-                    "label": "Dead",
-                    "base_url": "https://model.test/v1",
-                    "api_key": "provider-secret",
-                    "parameters": {"protocol": "openai-compatible"},
-                },
-            )
-        ).status_code == 201
-
-        response = await client.get("/api/v1/providers/deadprovider/models")
-
-    assert response.status_code == status
-    error = response.json()["error"]
-    assert error["code"] == code
-    assert error["details"]["provider_host"] == "model.test"
-    assert "model.test" in error["message"]
-    assert "provider-secret" not in response.text
-
-
-@pytest.mark.asyncio
-async def test_provider_model_discovery_reports_rejected_credentials(tmp_path: Path) -> None:
-    def respond(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(401, json={"error": "bad key"})
-
-    async with _api(tmp_path) as (client, runtime):
-        runtime.provider_model_transport = httpx.MockTransport(respond)
-        assert (
-            await client.post(
-                "/api/v1/providers",
-                json={
-                    "id": "authfail",
-                    "label": "Auth",
-                    "base_url": "https://model.test/v1",
-                    "api_key": "provider-secret",
-                    "parameters": {"protocol": "openai-compatible"},
-                },
-            )
-        ).status_code == 201
-
-        response = await client.get("/api/v1/providers/authfail/models")
-
-    assert response.status_code == 502
-    error = response.json()["error"]
-    assert error["code"] == "provider_auth_failed"
-    assert error["details"]["http_status"] == 401
-    assert "API Key" in error["message"]
-
-
 @pytest.mark.asyncio
 async def test_agents_reject_removed_agent_level_hooks(tmp_path: Path) -> None:
     """Hooks belong to Plugins, so the Agent API no longer accepts them."""
@@ -891,7 +564,6 @@ async def test_agents_reject_removed_agent_level_hooks(tmp_path: Path) -> None:
             "/api/v1/agents",
             json={
                 "name": "Editor",
-                "model": {"provider": "editor-provider", "name": "editor-model"},
                 "hooks": ["vendor.bundle/audit.policy"],
             },
         )
@@ -940,3 +612,71 @@ async def test_private_capabilities_are_not_persisted_when_an_editor_clears_skil
         )
         assert probe["private"] is True
         assert probe["enabled"] is True
+
+
+def test_private_plugin_counts_as_selected_for_the_worker(tmp_path: Path) -> None:
+    """A Plugin the Expert package ships itself must reach ``spec.plugins``.
+
+    Nothing writes a private Plugin into ``agent.yaml``.  Reading the raw spec
+    when starting a Worker therefore made an Expert with a private
+    ``bianbu.security`` look security-free; the Worker started unmanaged
+    (``lease_id=dev``) and the AgentMemory registration its tool process needs
+    was skipped, so every memory read failed with "unauthenticated".
+    """
+
+    home = AgentHome(tmp_path / ".bianbu-agent").prepare()
+    packages = AgentPackageManager(home)
+    packages.create(AgentSpec(id="with-security", name="Secured"))
+    package = home.agents_dir / "with-security"
+    plugin = package / "plugins" / "bianbu.security"
+    (plugin / "skills" / "guard").mkdir(parents=True)
+    (plugin / "skills" / "guard" / "SKILL.md").write_text(
+        "---\nname: guard\ndescription: Guard.\nversion: 1.0.0\n---\n\nGuard.\n",
+        encoding="utf-8",
+    )
+    (plugin / "apc-plugin.json").write_text(
+        json.dumps({
+            "schema_version": 2,
+            "name": "bianbu.security",
+            "name_zh": "安全",
+            "name_en": "Security",
+            "version": "1.0.0",
+            "description": "Security.",
+            "description_zh": "安全。",
+            "skills": ["skills/guard"],
+        }),
+        encoding="utf-8",
+    )
+
+    runtime = BianbuAgentRuntime(
+        config=RuntimeConfig(data_dir=home.root),
+        default_model=FakeMessagesListChatModel(
+            responses=[AIMessage(content="unused")]
+        ),
+        agent_id="with-security",
+    )
+    try:
+        spec = packages.inspect("with-security").manifest.spec
+        # The declaration stays untouched: a private Plugin is not a selection.
+        assert spec.plugins == ()
+
+        merged = runtime.agent_with_private_plugins(spec)
+
+        assert merged.plugins == ("bianbu.security",)
+        assert runtime.private_plugin_ids("with-security") == ("bianbu.security",)
+        # And for an Expert with no private Plugins the spec passes through.
+        packages.create(AgentSpec(id="plain", name="Plain"))
+        plain = packages.inspect("plain").manifest.spec
+        assert runtime.agent_with_private_plugins(plain) is plain
+
+        # Both places that decide a Worker's mode read the resolved spec: the
+        # startup warm path asks ``_requested_execution_mode`` and the
+        # start/restart path asks ``security_plugin_selected``. An unresolved
+        # spec answers "host" and starts the Worker unmanaged, which is what
+        # broke AgentMemory in the first place.
+        assert runtime._requested_execution_mode(merged) == "auto"
+        assert runtime._requested_execution_mode(spec) == "host"
+    finally:
+        import asyncio
+
+        asyncio.run(runtime.close())

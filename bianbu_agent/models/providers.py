@@ -123,7 +123,7 @@ PROVIDER_TEMPLATES = (
     },
     {
         "id": "custom",
-        "name": "Custom Provider",
+        "name": "Custom",
         "protocol": "openai-compatible",
         "default_base_url": "",
     },

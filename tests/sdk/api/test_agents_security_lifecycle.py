@@ -24,17 +24,10 @@ async def test_agent_crud_calls_logical_security_lifecycle(tmp_path: Path):
         runtime.unregister_logical_agent = unregister
         runtime._security_registration_enabled = lambda: True
 
-        provider = await client.post(
-            "/api/v1/providers",
-            json={"id": "lifecycle-provider", "label": "Lifecycle", "base_url": "https://model.test/v1", "api_key": "secret"},
-        )
-        assert provider.status_code == 201
-
         created = await client.post(
             "/api/v1/agents",
             json={
                 "name": "Lifecycle",
-                "model": {"provider": "lifecycle-provider", "name": "model"},
                 "plugins": ["*"],
             },
         )
@@ -57,15 +50,10 @@ async def test_required_registration_failure_rolls_back_created_agent(tmp_path: 
             raise RuntimeError("securityd unavailable")
 
         runtime.register_logical_agent = fail
-        provider = await client.post(
-            "/api/v1/providers",
-            json={"id": "strict-provider", "label": "Strict", "base_url": "https://model.test/v1", "api_key": "secret"},
-        )
-        assert provider.status_code == 201
         with pytest.raises(RuntimeError, match="securityd unavailable"):
             await client.post(
                 "/api/v1/agents",
-                json={"name": "Strict", "model": {"provider": "strict-provider", "name": "model"}},
+                json={"name": "Strict"},
             )
         assert not any(
             agent.name == "Strict" for agent in await runtime._agent_store.list()

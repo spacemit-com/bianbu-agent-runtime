@@ -17,6 +17,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from bianbu_agent.agents import ManifestAgentStore
+from bianbu_agent.errors import ModelResolutionError
 from bianbu_agent.home import AgentHome
 from bianbu_agent.models import YAMLModelResolver
 from bianbu_agent.models.vision import (
@@ -50,17 +51,16 @@ def _security_enabled() -> bool:
 
 
 async def _agent_model(context) -> tuple[str, str]:
-    """Return the (provider, model) selected by the calling Agent, if any."""
+    """Return the selected global model identity."""
 
     home = AgentHome(context.home_root)
     try:
-        spec = await ManifestAgentStore(home).get(context.call.agent_id)
-    except (KeyError, ValueError, OSError):
+        from bianbu_agent.models.catalog import GlobalModelCatalog
+
+        selected = GlobalModelCatalog(home.models_dir).resolve_current()
+    except (KeyError, ValueError, OSError, ModelResolutionError):
         return "", ""
-    selected = getattr(spec, "model", None)
-    if selected is None:
-        return "", ""
-    return str(selected.provider), str(selected.name)
+    return selected.provider_id, selected.model
 
 
 async def _describe(

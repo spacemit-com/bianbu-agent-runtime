@@ -1089,6 +1089,21 @@ class LangGraphEngine:
                             },
                         )
                     pending_tool_calls.discard(call_id)
+                    from bianbu_agent.runs.device_action import accepted_reboot_message
+
+                    reboot_message = accepted_reboot_message(
+                        decode_tool_name(str(message.name or '')), result,
+                    )
+                    if (reboot_message and message.status != 'error'
+                            and call_id not in rejected_tool_calls):
+                        for event in _text_events(
+                            reboot_message, parser=think_parser,
+                            round_index=tool_round, final=True,
+                        ):
+                            yield event
+                        await _close_async_iterator(graph_stream)
+                        stream_closed = True
+                        return
                     from bianbu_agent.engines.langgraph.plugin_tools import (
                         upgrade_result_message, upgrade_submitted,
                     )

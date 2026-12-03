@@ -1,3 +1,209 @@
+bianbu-agent-runtime (0.1.242) resolute-porting; urgency=medium
+
+  * Let local device commands answer without a configured model. Model-less
+    Experts stay available and prompt admission no longer returns 409, so
+    Bibit Intent handles commands such as opening the browser. A turn that
+    really needs the model now fails with global_model_required and an
+    actionable API Key message. The native console reports a missing API Key while leaving the
+    composer enabled.
+
+ -- liudecheng[bot] <decheng.liu@spacemit.com>  Wed, 25 Nov 2026 15:10:00 +0800
+
+bianbu-agent-runtime (0.1.241) resolute-porting; urgency=medium
+
+  * Treat a package-private Plugin as selected when starting a Worker. A
+    Plugin an Expert ships inside its own package never appears in
+    agent.yaml's plugins list, so reading the raw spec made the default Expert
+    look security-free: its Worker started unmanaged (lease_id=dev), which
+    skipped the AgentMemory registration the memory tool process needs and
+    every memory read failed with "unauthenticated - runtime registration was
+    not found".
+  * Resolve explicitly attached Skills from installed Plugins without enabling
+    their Tools, Hooks, or MCP servers or changing the Expert configuration.
+
+ -- liudecheng[bot] <decheng.liu@spacemit.com>  Thu, 19 Nov 2026 16:20:00 +0800
+
+bianbu-agent-runtime (0.1.240) resolute-porting; urgency=medium
+
+  * Revive a reinstalled Agent without restarting the Runtime. Deleting an
+    Agent records its ID as retired and the supervisor refuses a retired ID
+    forever after; creating an Agent cleared that, but installing a package did
+    not, so the first prompt of a reinstalled Expert failed with "Agent Worker
+    was deleted" until the service restarted. Installing an Agent package now
+    activates the worker the same way POST /api/v1/agents does.
+
+ -- liudecheng[bot] <decheng.liu@spacemit.com>  Thu, 19 Nov 2026 15:30:00 +0800
+
+bianbu-agent-runtime (0.1.239) resolute-porting; urgency=medium
+
+  * Ship using-apm v1.5.3. An Expert now bundles its own Powers as
+    mcps/mcp.<name>/mcp.json, the layout this Runtime installs an MCP into,
+    instead of the flat submission form; the handbook documents the mcp.
+    prefix, the sub-resource rules and the fact that the file is the installed
+    configuration rather than the submission document.
+  * Keep the agent.yaml skeleton free of hooks. Upstream's v1.5.3 template
+    lists an empty hooks key, which this Runtime rejects, so the packaged
+    template keeps the "declare Plugins instead" note.
+
+ -- liudecheng[bot] <decheng.liu@spacemit.com>  Thu, 19 Nov 2026 14:55:00 +0800
+
+bianbu-agent-runtime (0.1.238) resolute-porting; urgency=medium
+
+  * Stop listing Plugin members twice in the Agent editor. A Plugin owns its
+    Skills and MCP servers, so selecting the Plugin is what enables them; they
+    no longer reappear in the Skill and MCP panels, and the ones already stored
+    in agent.yaml are kept when the Agent is saved.
+  * Replace the native hover bubble on a capability row with inline text. The
+    browser-drawn tooltip cannot be styled and covered locked rows with a dark
+    overlay, so the locked reason now wraps in place.
+
+ -- liudecheng[bot] <decheng.liu@spacemit.com>  Thu, 19 Nov 2026 14:30:00 +0800
+
+bianbu-agent-runtime (0.1.237) resolute-porting; urgency=medium
+
+  * Require the installed transport names only. The previous release accepted
+    the AgentHub spelling "http" for a remote MCP Power, which hid a real
+    mismatch instead of reporting it: the submission format belongs to the
+    capability centre, and an Expert package that reaches this device in the
+    submission form is refused rather than silently reinterpreted.
+
+ -- liudecheng[bot] <decheng.liu@spacemit.com>  Thu, 19 Nov 2026 11:35:00 +0800
+
+bianbu-agent-runtime (0.1.236) resolute-porting; urgency=medium
+
+  * Record the capability digest the catalog actually verifies. An Expert
+    installed from AgentHub keeps its MCP Power as mcp/<name>.json, and that
+    path recorded a whole-file hash while startup re-computed a directory
+    digest, so the Runtime refused to start with "content digest does not
+    match Inventory".
+
+ -- liudecheng[bot] <decheng.liu@spacemit.com>  Thu, 19 Nov 2026 10:50:00 +0800
+
+bianbu-agent-runtime (0.1.235) resolute-porting; urgency=medium
+
+  * Accept the APM "http" transport name for a remote MCP Power. AgentHub
+    publishes definition.transport as "http", which this Runtime rejected, so
+    one Expert installed from AgentHub made /api/v1/agents fail and both the
+    Expert and the model list stopped rendering.
+  * Keep one unreadable Power from hiding everything else: private capability
+    discovery is best-effort during startup registration and in the Control
+    catalog, so a broken package degrades that Expert instead of the API.
+
+ -- liudecheng[bot] <decheng.liu@spacemit.com>  Thu, 19 Nov 2026 10:05:00 +0800
+
+bianbu-agent-runtime (0.1.234) resolute-porting; urgency=medium
+
+  * Reference using-apm from both packaged experts. It ships in the shared
+    skills tree, so the starter and the knowledge expert name it explicitly
+    instead of relying on the private package directory.
+
+ -- liudecheng[bot] <decheng.liu@spacemit.com>  Thu, 19 Nov 2026 09:20:00 +0800
+
+bianbu-agent-runtime (0.1.233) resolute-porting; urgency=medium
+
+  * Let the current model be deleted. Deleting it clears the selection, and
+    every Expert then reports global_model_required until a new model is
+    chosen; the console asks for confirmation first and explains that effect.
+    Refusing the delete used to trap a device whose only model had a bad key.
+
+ -- liudecheng[bot] <decheng.liu@spacemit.com>  Thu, 19 Nov 2026 09:10:00 +0800
+
+bianbu-agent-runtime (0.1.232) resolute-porting; urgency=medium
+
+  * Name the built-in custom provider "Custom". The console template and the
+    Runtime catalog have to agree character for character.
+
+ -- liudecheng[bot] <decheng.liu@spacemit.com>  Wed, 18 Nov 2026 23:30:00 +0800
+
+bianbu-agent-runtime (0.1.231) resolute-porting; urgency=medium
+
+  * Ship using-apm as a device-wide preset Skill again. Every Expert,
+    including the ones a user creates, needs it to provision its own Powers,
+    so it moves back to resources/skills and is delivered through
+    presets.skills; the other eight Skills stay private to the starter expert.
+
+ -- liudecheng[bot] <decheng.liu@spacemit.com>  Wed, 18 Nov 2026 23:15:00 +0800
+
+bianbu-agent-runtime (0.1.230) resolute-porting; urgency=medium
+
+  * Redesign the model list: a banner names the model every expert is using,
+    an empty state invites the first model with its own action, and each row
+    shows the model, its provider and explicit use/delete actions.
+
+ -- liudecheng[bot] <decheng.liu@spacemit.com>  Wed, 18 Nov 2026 22:40:00 +0800
+
+bianbu-agent-runtime (0.1.229) resolute-porting; urgency=medium
+
+  * Polish the add-model dialog: the header carries a close control and Esc or
+    the backdrop closes it, the vendor select follows the light and dark theme,
+    API Base sits above the API key, and a custom vendor is just "custom" with
+    its own endpoint instead of an extra name field.
+
+ -- liudecheng[bot] <decheng.liu@spacemit.com>  Wed, 18 Nov 2026 22:20:00 +0800
+
+bianbu-agent-runtime (0.1.228) resolute-porting; urgency=medium
+
+  * Rework the add-model dialog: pick a provider, type the API key, test the
+    connection, then choose the model from a searchable list. The base URL is
+    filled from the provider and stays editable for proxies or private
+    gateways, and the key can be revealed while typing.
+
+ -- liudecheng[bot] <decheng.liu@spacemit.com>  Wed, 18 Nov 2026 21:35:00 +0800
+
+bianbu-agent-runtime (0.1.227) resolute-porting; urgency=medium
+
+  * Remove the model configuration from the expert editor. Experts no longer
+    show or store a provider, model or reasoning effort, and a saved expert
+    omits the model field instead of writing model: null.
+  * Make the add-model dialog one flow: pick the provider, paste the API key,
+    then choose from the models that key unlocks. The separate provider picker
+    screen is gone.
+  * Say "global model" in the empty-state banner and offer the single action
+    that resolves it.
+
+ -- liudecheng[bot] <decheng.liu@spacemit.com>  Wed, 18 Nov 2026 20:30:00 +0800
+
+bianbu-agent-runtime (0.1.226) resolute-porting; urgency=medium
+
+  * Ask for the API key before the model: the add-model form now lists the
+    Base URL and API key first, loads the provider's model names as soon as
+    both are filled, and only then lets the user pick or type the model.
+
+ -- liudecheng[bot] <decheng.liu@spacemit.com>  Wed, 18 Nov 2026 20:20:00 +0800
+
+bianbu-agent-runtime (0.1.225) resolute-porting; urgency=medium
+
+  * Fix the models page labels and actions: the navigation and setup copy say
+    "model list" instead of "provider", each row shows the model it holds with
+    use/delete actions, and the current model stays undeletable. Saving can no
+    longer delete a model through the old provider editor path.
+  * Let the add-model form load the provider's model list with the entered
+    credentials and pick one (manual entry stays available), instead of
+    reusing the provider name as the model name.
+
+ -- liudecheng[bot] <decheng.liu@spacemit.com>  Wed, 18 Nov 2026 18:00:00 +0800
+
+bianbu-agent-runtime (0.1.224) resolute-porting; urgency=medium
+
+  * Replace the provider settings page with a global model list. Each model
+    owns its provider URL and API key in a private YAML entry, one model is
+    selected for every expert, and experts no longer declare a model.
+  * Move the shipped Skills and Plugins into the starter expert's private
+    resource tree while keeping the shared resource mechanism, and refresh
+    using-apm to v1.5.1.
+  * Stop packaging provider defaults and model examples so a device starts
+    without any configured model or credential.
+
+ -- liudecheng[bot] <decheng.liu@spacemit.com>  Wed, 18 Nov 2026 17:10:00 +0800
+
+bianbu-agent-runtime (0.1.223) resolute-porting; urgency=medium
+
+  * Drop the empty "Pick a provider" entry from the provider dropdown in the
+    expert editor. The field itself stays, the list shows only configured
+    providers, and a new expert preselects the first one.
+
+ -- liudecheng[bot] <decheng.liu@spacemit.com>  Tue, 10 Nov 2026 11:26:00 +0800
+
 bianbu-agent-runtime (0.1.221) resolute-porting; urgency=medium
 
   * Create a new chat's Session before the first attachment upload. An unsent

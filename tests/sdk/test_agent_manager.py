@@ -67,6 +67,16 @@ async def test_sqlite_agent_store_crud_persists_across_reopen(tmp_path: Path) ->
     await reopened.close()
 
 
+class _CurrentModelResolver:
+    """Resolve the global model an Agent without its own declaration follows."""
+
+    def __init__(self, model) -> None:
+        self._model = model
+
+    def resolve_current_model(self):
+        return self._model
+
+
 @pytest.mark.asyncio
 async def test_agent_manager_validates_and_lists_current_effective_capabilities(
     tmp_path: Path,
@@ -149,8 +159,9 @@ async def test_agent_manager_validates_and_lists_current_effective_capabilities(
     manager = AgentManager(
         store=store,
         model_registry=ModelRegistry(
-            default_model=FakeModel("default"),
+            default_model=None,
             models={"fast": FakeModel("fast")},
+            resolver=_CurrentModelResolver(FakeModel("default")),
         ),
         generation_provider=lambda: generation,
     )
@@ -265,7 +276,10 @@ async def test_agent_manager_reports_missing_explicit_agent() -> None:
     generation = Generation(tools={}, skills={}, mcps={}, mcp_tools={})
     manager = AgentManager(
         store=InMemoryAgentRegistry(),
-        model_registry=ModelRegistry(default_model=FakeModel("default")),
+        model_registry=ModelRegistry(
+            default_model=None,
+            resolver=_CurrentModelResolver(FakeModel("default")),
+        ),
         generation_provider=lambda: generation,
     )
 
@@ -308,7 +322,10 @@ async def test_agent_manager_derives_hooks_from_selected_plugins(tmp_path: Path)
     )
     manager = AgentManager(
         store=store,
-        model_registry=ModelRegistry(default_model=FakeModel("default")),
+        model_registry=ModelRegistry(
+            default_model=None,
+            resolver=_CurrentModelResolver(FakeModel("default")),
+        ),
         generation_provider=lambda: generation,
     )
 
@@ -367,7 +384,10 @@ async def test_agent_manager_enables_the_plugin_that_owns_a_declared_member() ->
     )
     manager = AgentManager(
         store=InMemoryAgentRegistry(),
-        model_registry=ModelRegistry(default_model=FakeModel("default")),
+        model_registry=ModelRegistry(
+            default_model=None,
+            resolver=_CurrentModelResolver(FakeModel("default")),
+        ),
         generation_provider=lambda: generation,
     )
     expert = await manager.create(

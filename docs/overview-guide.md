@@ -91,7 +91,7 @@ Web 控制台和 CLI，向内通过插件宿主承载扩展能力。
 Runtime ── securityd            （能力授权、沙箱、DLP、审计、syscall 策略、cgroup 限额）
         ── Memoryd/agent-memory （长期记忆，通过 bianbu.memory 插件对接）
         ── bibit-intent         （端侧意图/模型，稳定 HTTP 127.0.0.1:8765）
-        ── 模型服务商            （OpenAI 兼容端点，凭据存 models/<provider>/provider.yaml）
+        ── 全局模型列表          （一模型一 YAML，index.yaml 选择当前模型）
         ── 远端 MCP Server      （mcp 客户端，仅放行签名网络策略声明的地址）
         ── searxng / ai-gateway （搜索与网关，Debian 依赖提供）
 ```
@@ -146,7 +146,7 @@ Agents/Sessions/Runs/Execution）。对外只暴露 `start()` / `close()` / 诊�
 Session 独立的连续 `seq` 日志。历史回放（`GET /sessions/{id}/events`）与实时推送
 （`WS /api/v1/events/mux`）走同一份已提交事件；客户端按 `seq` 去重，发现缺口后重新拉取权威
 历史。控制台为每个 Session 维护独立 ViewModel，同一事件窗口分别投影成 Chat 与 Trajectory，
-**不维护第二份轨迹存储**。旧的 `/messages`、Session SSE、Run SSE 已删除。
+**不维护第二份轨迹存储**：`/messages`、Session SSE 与 Run SSE 不提供。
 
 ![会话事件、持久化与客户端投影](refs/04-events.png)
 
@@ -183,7 +183,7 @@ CLI serve
       └─ create_runtime()  → BianbuAgentRuntime（role=control）
           ├─ AgentHome(data_dir).prepare()：建立 agents/models/sessions/skills/mcps/plugins/workspace/logs
           ├─ 资源发现与清单校验（系统 → 配置 → 管理目录）
-          ├─ 装载内置插件与预设 Expert（resources）
+          ├─ 装载内置插件与预设专家（resources）
           ├─ SecurityRuntimeClient 绑定身份（可失败 → security_pending）
           ├─ 内置 Bibit 预热（探测 127.0.0.1:8765/healthz，未就绪不阻塞）
           └─ create_app(runtime) → FastAPI（/api/v1 + Console + /metrics）
@@ -262,8 +262,9 @@ Run，也不在切换会话时重连。
 
 ```
 <data_dir>/
-├── agents/<agent-id>/agent.yaml        逻辑 Agent 定义（soul、model、tools、skills、mcps、hooks、plugins）
-├── models/<provider>/provider.yaml     服务商连接信息与凭据（0600）
+├── agents/<agent-id>/agent.yaml        逻辑 Agent 定义（soul、tools、skills、mcps、plugins）
+├── models/index.yaml                   当前全局模型 ID（0600）
+├── models/entries/<provider>__<model>.yaml  一模型一文件，含连接信息与凭据（0600）
 ├── sessions/                           会话身份、Run/inbox/事件日志、搜索索引
 ├── skills/  mcps/  plugins/            扩展根，由对应 manager 按需创建
 ├── workspace/                          Agent 工作目录（Console 提供 HTML 报告下载入口）
@@ -298,10 +299,13 @@ Memory 插件与外部 `agent-memory` 服务是**上述存储的补充**，不�
 
 ### 8.3 仓库内置扩展
 
-- 插件：`bianbu.bibit.intent`、`bianbu.memory`、`bianbu.security`。
-- Skill：`appcli-router`、`cli-anything-libreoffice`、`drawio`、`expert-creator`、
-  `frontend-design`、`k3-dependency-doctor`、`k3-smart-office`、`riscv-software-delivery`、
-  `using-apm`。
+- 插件：`bianbu.bibit.intent`、`bianbu.memory`、`bianbu.security`（都随默认专家私有，
+  目录为 `resources/agents/com.bianbu.627d97ad908c/plugins/`）。
+- 默认专家私有 Skill：`appcli-router`、`cli-anything-libreoffice`、`drawio`、
+  `expert-creator`、`frontend-design`、`k3-dependency-doctor`、`k3-smart-office`、
+  `riscv-software-delivery`。
+- 全机共享 Skill：`using-apm`，位于 `resources/skills/using-apm`，通过 `resources/config.yaml`
+  的 `presets.skills` 下发给每个专家（包括用户新建的专家），因为所有专家都要能自己装 Power。
 
 ### 8.4 其他扩展点
 
@@ -337,7 +341,7 @@ fail-closed 保持启用。模式由 securityd 权威保存，禁止用环境变
 ### 10.1 HTTP / WebSocket
 
 - 统一前缀 `/api/v1`，不区分 public/admin，不提供旧扁平路径兼容路由。
-- 已发布约 70 个 HTTP 操作，覆盖 sessions、agents、providers/models、packages、plugins、
+- 已发布约 70 个 HTTP 操作，覆盖 sessions、agents、models、packages、plugins、
   mcp-servers、capabilities、executions、runtime-status、security、monitoring、
   provider-capture、workspace、settings。
 - WebSocket：`/api/v1/events/mux`（一条连接推送所有 Session 的已提交事件）、
@@ -376,9 +380,9 @@ runtime:
   worker:  { max_concurrent_runs: 4, entrypoint: [.venv/bin/bianbu-agent, --role, agent-worker, ...] }
 ```
 
-**模型配置分两级**：后端全局只保存服务商连接信息与凭据（`models/<provider>/provider.yaml`）；
-具体模型名直接写入每个 Agent 的 `agent.yaml` 的 `model.provider` + `model.name`。运行时严格按
-Agent 保存的 provider + name 解析，**不存在全局默认服务商或默认模型**。Agent 的 `name` 是调用名，`name_zh`/`name_en` 是界面展示名
+**模型由全局模型列表统一管理**：`models/entries/<provider>__<model>.yaml` 每个文件定义一个
+不可修改的模型，文件自带服务商连接信息和凭据；`models/index.yaml` 只记录唯一当前模型。
+未固定模型的专家共用当前模型，`agent.yaml` 中不写 `model`；固定了 `provider`/`name` 的记录按该固定选择解析。Agent 的 `name` 是调用名，`name_zh`/`name_en` 是界面展示名
 （`description`/`description_zh` 同理），`description` 只用于介绍专家、不进入 LLM 上下文，
 模型行为由 `soul` 定义。
 
@@ -386,7 +390,7 @@ Agent 保存的 provider + name 解析，**不存在全局默认服务商或默�
 
 - Debian 源码包 `bianbu-agent-runtime`，`debian/rules` 负责构建与打包；安装时携带锁定好的
   Python 环境，安装过程不需要联网下载依赖。
-- 安装后由 `provision-user.py` 创建运行用户并渲染 starter Expert（`resources/`），
+- 安装后由 `provision-user.py` 创建运行用户并渲染预置专家（`resources/`），
   由 `prepare-runtime-device` 准备设备侧账户与 `/run` 状态。
 - systemd 单元：`bianbu-agent-runtime.service`（主服务）、`bianbu-agent-runtime-register.service`
   （设备准备：securityd 组成员与 `/run` 状态）；配套 tmpfiles、polkit 与 wrapper 脚本。

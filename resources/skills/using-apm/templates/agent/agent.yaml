@@ -26,7 +26,8 @@ agent:
     explicitly and never invent results of external actions.
 
   # An Agent no longer declares Hooks: it declares Plugins and the Runtime resolves
-  # the Hooks those Plugins own. A `hooks:` key here is rejected by the Runtime.
+  # the Hooks those Plugins own. A `hooks:` key here is rejected by the Runtime, so
+  # this template keeps none even though the upstream skeleton lists an empty one.
   #
   # The fields below are optional. APM passes them through unchanged and does not
   # validate model/tools/skills/mcps business semantics. The skills and mcps

@@ -4,23 +4,66 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import textwrap
+from tests.expert_resource_paths import STARTER_PLUGINS
 
-ROOT = Path(__file__).resolve().parents[1] / 'resources/plugins'
+ROOT = STARTER_PLUGINS
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 
-def invoke(plugin, event, tmp_path, **fields):
+def invoke(plugin, event, tmp_path, pythonpath=None, **fields):
     script = ROOT / plugin / 'scripts' / f'{event}.py'
     assert script.is_file(), f'{plugin} must ship an external {event} program'
+    python_path = str(PROJECT_ROOT)
+    if pythonpath is not None:
+        python_path = f'{pythonpath}{os.pathsep}{python_path}'
     payload = dict(schema_version=1, hook_event_name='BeforeRun', run_id='run', session_id='session', agent_id='agent', account_id='account', request='', prompt='', response='', status='', metadata={})
     payload.update(fields)
-    result = subprocess.run([sys.executable, str(script)], input=json.dumps(payload), text=True, capture_output=True, env={**os.environ, 'PLUGIN_ROOT': str(ROOT / plugin), 'PLUGIN_DATA_ROOT': str(tmp_path), 'PLUGIN_WORKSPACE_ROOT': str(tmp_path), 'BIANBU_AGENT_MEMORY_ENABLED': 'false'}, timeout=10)
+    result = subprocess.run([sys.executable, str(script)], input=json.dumps(payload), text=True, capture_output=True, env={**os.environ, 'PLUGIN_ROOT': str(ROOT / plugin), 'PLUGIN_DATA_ROOT': str(tmp_path), 'PLUGIN_WORKSPACE_ROOT': str(tmp_path), 'BIANBU_AGENT_MEMORY_ENABLED': 'false', 'PYTHONPATH': python_path}, timeout=10)
     assert result.returncode == 0, result.stderr
     return json.loads(result.stdout)
 
 
+def fake_memory_sdk(tmp_path: Path) -> Path:
+    """Create the Memory SDK surface used by the standalone Hook protocol."""
+
+    sdk = tmp_path / 'bianbu_agent_sdk'
+    memory = sdk / 'memory'
+    memory.mkdir(parents=True)
+    (sdk / '__init__.py').write_text('')
+    (memory / '__init__.py').write_text('')
+    (memory / 'context.py').write_text(textwrap.dedent('''
+        from pathlib import Path
+        def legacy_context(root):
+            path = Path(root) / 'memory.jsonl'
+            if not path.is_file():
+                return None
+            return {'context_sections': tuple(
+                line for line in path.read_text().splitlines() if line
+            )}
+    '''))
+    (memory / 'lifecycle.py').write_text(textwrap.dedent('''
+        from pathlib import Path
+        def record_legacy_result(root, run):
+            text = str(run.get('metadata', {}).get('memory_to_record') or '').strip()
+            if text:
+                with (Path(root) / 'memory.jsonl').open('a') as stream:
+                    stream.write(text + '\\n')
+            return None
+    '''))
+    return sdk.parent
+
+
 def test_memory_scripts_record_then_recall(tmp_path):
-    assert invoke('bianbu.memory', 'after_run', tmp_path, metadata={'memory_to_record': 'Prefer Chinese'}) == {}
-    result = invoke('bianbu.memory', 'before_run', tmp_path, request='hello')
+    sdk_root = fake_memory_sdk(tmp_path)
+    assert invoke(
+        'bianbu.memory', 'after_run', tmp_path,
+        metadata={'memory_to_record': 'Prefer Chinese'}, pythonpath=sdk_root,
+    ) == {}
+    result = invoke(
+        'bianbu.memory', 'before_run', tmp_path,
+        request='hello', pythonpath=sdk_root,
+    )
     assert 'Prefer Chinese' in '\n'.join(result['context_sections'])
 
 
@@ -101,7 +144,7 @@ async def get_memory_bridge(**kwargs):
     request = dict(schema_version=1, run_id='live-run', session_id='s', agent_id='a', account_id='account', request='历史会话', metadata={})
     result = subprocess.run([sys.executable, str(script)], input=json.dumps(request), text=True, capture_output=True, env={**os.environ, 'PYTHONPATH': str(tmp_path), 'PLUGIN_DATA_ROOT': str(tmp_path), 'BIANBU_AGENT_MEMORY_ENABLED': 'true'}, timeout=5)
     assert result.returncode == 0, result.stderr
-    assert json.loads(result.stdout)['metadata']['session_history_request'] is True
+    assert json.loads(result.stdout) == {}
     assert (tmp_path / 'watermark').read_text() == 'live-run'
 
 

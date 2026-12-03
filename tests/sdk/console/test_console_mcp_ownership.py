@@ -69,6 +69,7 @@ renderMcpServers([
   { id: 'user/weather', display_name: 'Weather', status: 'running', transport: 'stdio', tools: [], removable: true, owner_plugin_id: null },
   { id: 'bianbu.bibit.intent/bibit-readonly', display_name: 'readonly', status: 'running', transport: 'stdio', tools: [], removable: false, owner_plugin_id: 'bianbu.bibit.intent' },
   { id: 'bianbu.bibit.intent/bibit-admin', display_name: 'admin', status: 'failed', transport: 'stdio', tools: [], removable: false, owner_plugin_id: 'bianbu.bibit.intent' },
+  { id: 'private-helper', display_name: 'Private helper', status: 'running', transport: 'stdio', tools: [], removable: false, private: true },
 ]);
 const list = document.getElementById('mcp-list');
 assert.equal(list.children.length, 1);

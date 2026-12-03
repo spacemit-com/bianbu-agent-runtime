@@ -25,8 +25,9 @@ import pytest
 
 from bianbu_agent.cli.parser import build_parser
 from bianbu_agent.skills.loader import DirectorySkillLoader
+from tests.expert_resource_paths import STARTER_SKILLS
 
-SKILL_ROOT = Path(__file__).resolve().parents[3] / "resources" / "skills" / "expert-creator"
+SKILL_ROOT = STARTER_SKILLS / "expert-creator"
 SCRIPT = SKILL_ROOT / "scripts" / "create_expert.py"
 CREATED_ID = "com.bianbu.0123456789ab"
 EXISTING_ID = "com.bianbu.existing0001"

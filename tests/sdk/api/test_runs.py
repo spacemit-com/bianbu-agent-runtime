@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from types import SimpleNamespace
 from pathlib import Path
 
 import httpx
@@ -107,6 +108,14 @@ async def _runtime(root: Path, *, mcps: tuple[str, ...] = ()) -> BianbuAgentRunt
         engine_builder=lambda *args: _RunEngine(),
     )
     await runtime.start()
+    if await runtime.model_configs.current_model() is None:
+        await runtime.model_configs.create(
+            provider_id="test",
+            provider_label="Test",
+            base_url="https://model.test/v1",
+            api_key="test-secret",
+            model="default",
+        )
     return runtime
 
 
@@ -144,10 +153,23 @@ async def _graph_api(root: Path, *, plugins=()):
     runtime = BianbuAgentRuntime(
         config=RuntimeConfig(data_dir=root / ".bianbu-agent"),
         default_model=model,
+        model_resolver=SimpleNamespace(
+            resolve_current_model=lambda: model,
+            resolve_agent_model=lambda selected: model,
+            resolve_capability=lambda _name: None,
+        ),
         agent_id="default",
         agent_registry=InMemoryAgentRegistry(agents),
     )
     await runtime.start()
+    if await runtime.model_configs.current_model() is None:
+        await runtime.model_configs.create(
+            provider_id="test",
+            provider_label="Test",
+            base_url="https://model.test/v1",
+            api_key="test-secret",
+            model="default",
+        )
     transport = httpx.ASGITransport(app=create_app(runtime, manage_lifespan=False))
     try:
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:

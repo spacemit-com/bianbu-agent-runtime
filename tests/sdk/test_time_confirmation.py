@@ -44,11 +44,14 @@ async def test_confirmation_lifecycle(monkeypatch, action):
         return await _wait_for_resume(event, **kwargs)
 
     monkeypatch.setattr(time_confirmation, "_complete", complete)
+    task_metadata = {}
     reply = await time_confirmation.resolve_time_confirmation(
         ticket(), handle=SimpleNamespace(publish=publish), control=control, pending=pending,
         decisions=decisions, waiting=waiting, session_id="session", run_id="run", wait_for_resume=wait,
+        task_metadata=task_metadata,
     )
     assert reply == "done"
+    assert task_metadata["task_status"] == ("succeeded" if action == "approve" else "cancelled")
     assert calls == [(ticket(), "session", "approve" if action == "approve" else "reject")]
     assert not pending and not waiting
     assert [event.kind for event in events] == ["approval_required", "approval_resolved"]
@@ -105,8 +108,11 @@ async def test_completion_failure_never_retries_or_calls_model(monkeypatch):
         return "approve", {}
 
     monkeypatch.setattr(time_confirmation, "_complete", failed)
+    task_metadata = {}
     reply = await time_confirmation.resolve_time_confirmation(
         ticket(), handle=SimpleNamespace(publish=publish), control=SimpleNamespace(cancelled=asyncio.Event()),
         pending={}, waiting=set(), decisions=asyncio.Queue(), run_id="run", session_id="session", wait_for_resume=wait,
+        task_metadata=task_metadata,
     )
     assert len(calls) == 1 and "不会自动重试" in reply
+    assert task_metadata["task_status"] == "unverified"

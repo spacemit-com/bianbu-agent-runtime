@@ -62,9 +62,9 @@ async def _main_with_args(
         # CLI reads current manifests only; Runtime owns legacy migration.
         return await agent_command(store, manager, args)
     if args.resource == "model":
-        from bianbu_agent.models import YAMLModelStore
+        from bianbu_agent.models import GlobalModelCatalog
         from bianbu_agent.cli.commands.models import model_command
-        store = YAMLModelStore(home.models_dir)
+        store = GlobalModelCatalog(home.models_dir)
         await store.open()
         try:
             return await model_command(store, args)

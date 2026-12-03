@@ -13,6 +13,7 @@ from bianbu_agent import (
     RuntimeConfig,
 )
 from bianbu_agent.home import AgentHome
+from tests.expert_resource_paths import STARTER_PLUGINS
 
 
 PROJECT_ROOT = Path(__file__).parents[3]
@@ -33,7 +34,7 @@ async def test_default_domain_plugins_capture_members_without_bibit_console(
 ) -> None:
     home = AgentHome(tmp_path / ".bianbu-agent").prepare()
     shutil.copytree(
-        PROJECT_ROOT / "resources/plugins",
+        STARTER_PLUGINS,
         home.plugins_dir,
         dirs_exist_ok=True,
     )
@@ -52,15 +53,23 @@ async def test_default_domain_plugins_capture_members_without_bibit_console(
 
     async with sdk:
         generation = sdk.plugin_runtime.current_generation
-        assert set(generation.plugins) == {
+        # Managed MCP servers register their own runtime plugin ids in the
+        # same generation; assert the bundled Plugins are present instead of
+        # pinning the exact set.
+        assert {
             "bianbu.memory",
             "bianbu.security",
             "bianbu.bibit.intent",
-        }
+        } <= set(generation.plugins)
         # Memory Tools now arrive through the plugin's MCP server, so the
         # generation carries an MCP runtime instead of four directory Tools.
+        # Only the MCP server may publish memory tools; a bare
+        # ``bianbu.memory/<tool>`` name would mean the retired directory Tools
+        # came back.
         assert [
-            name for name in generation.tools if name.startswith("bianbu.memory")
+            name for name in generation.tools
+            if name.startswith("bianbu.memory/")
+            and not name.startswith("bianbu.memory/memory/")
         ] == []
         assert {"memory", "memory_record", "memory_retrieve"}.isdisjoint(
             generation.tools
@@ -70,8 +79,9 @@ async def test_default_domain_plugins_capture_members_without_bibit_console(
         } <= set(generation.skills)
         assert "bianbu.bibit.intent/bibit-intent" not in generation.skills
         assert "bianbu.bibit.intent/intent_classify" not in generation.tools
-        # Bianbu Agent no longer hosts plugin Consoles: the Bibit model page
-        # reads the AI Gateway through the read-only local model resource.
-        assert "bianbu.bibit.intent" not in {
+        # Bianbu Agent no longer hosts plugin Consoles; the Bibit MCP servers
+        # belong to the starter expert's private Plugin instead.
+        assert {
             view.owner_plugin_id for view in generation.mcps.values()
-        }
+            if "bibit" in str(view.owner_plugin_id or "")
+        } <= {"bianbu.bibit.intent"}

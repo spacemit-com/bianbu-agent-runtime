@@ -153,7 +153,7 @@ def test_capability_state_and_view_report_the_installed_server() -> None:
     spec = AgentSpec(id="nws", name="NWS", mcps=("nws",))
 
     missing, tools_missing = _capability_state(spec, generation)
-    view = agent_view(spec, providers={}, generation=generation)
+    view = agent_view(spec, generation=generation)
 
     assert missing == []
     assert tools_missing is False
@@ -180,7 +180,7 @@ def test_a_wildcard_survives_resolution_in_the_api_view() -> None:
     spec = AgentSpec(id="all", name="All", mcps=("*",))
 
     missing, tools_missing = _capability_state(spec, generation)
-    view = agent_view(spec, providers={}, generation=generation)
+    view = agent_view(spec, generation=generation)
 
     assert missing == []
     assert tools_missing is False

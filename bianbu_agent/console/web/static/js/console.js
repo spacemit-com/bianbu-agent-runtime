@@ -208,7 +208,7 @@ const I18N = {
     zh: {
         console: '控制台',
         nav_chat: '对话', nav_manage: '管理', nav_monitor: '监控',
-        menu_chat: '对话', menu_agents: '专家', menu_config: '配置', menu_models: '服务商', menu_bibit_models: '本地模型', menu_tools: '工具', menu_plugins: '插件', menu_security: '安全', menu_mcp: 'MCP', menu_skills: '技能',
+        menu_chat: '对话', menu_agents: '专家', menu_config: '配置', menu_models: '模型列表', menu_bibit_models: '本地模型', menu_tools: '工具', menu_plugins: '插件', menu_security: '安全', menu_mcp: 'MCP', menu_skills: '技能',
         bibit_models_title: '本地模型', bibit_models_desc: '设备上的本地模型由 AI Gateway 提供，本页只读显示状态。', bibit_models_refresh: '刷新',
         bibit_models_llm: '大语言模型', bibit_models_embed: '向量模型',
         bibit_models_running: '运行中', bibit_models_loaded: '已加载', bibit_models_stopped: '未加载', bibit_models_starting: '加载中', bibit_models_unknown: '状态未知',
@@ -232,9 +232,6 @@ const I18N = {
         agents_description_zh: '中文简介', agents_description_zh_placeholder: '简要说明这个专家擅长什么',
         agents_soul: 'Soul', agents_soul_placeholder: '描述专家、目标、工作方式和输出要求...',
         agents_model: '模型', agents_default_model: '使用默认主模型',
-        agents_effort: '推理强度',
-        effort_off: '关闭（off）', effort_low: '低（low，默认）',
-        effort_high: '高（high）', effort_max: '最高（max）',
         agents_tools: '工具', agents_skills: '技能', agents_plugins: '插件', agents_mcps: 'MCP', agents_select_all: '全选',
         agents_no_capabilities: '暂无可用项目', agents_name_required: '请填写专家名称',
         agents_capability_preset: '默认能力，所有专家固定启用',
@@ -246,20 +243,28 @@ const I18N = {
         agents_new_session: '新建会话', agents_current_locked: '当前会话已绑定',
         agents_unavailable: 'Agent 不可用', agents_unavailable_hint: '该会话绑定的 Agent 已不可用，请新建会话',
         agents_choose_hint: '请先选择一个专家开始会话',
-        model_setup_title: '当前 Agent 尚未配置模型',
-        model_setup_steps: '请先添加服务商并填写 API Key，再为当前 Agent 选择模型。配置完成前不能聊天。',
-        model_setup_provider: '配置服务商', model_setup_agent: '选择模型',
-        model_setup_input_hint: '请先配置服务商和当前 Agent 模型',
+        model_setup_title: 'API Key 未配置',
+        model_setup_steps: '请在“模型列表”中添加模型并选择使用；打开浏览器等本地指令无需 API Key。',
+        model_setup_provider: '添加模型',
+        model_setup_input_hint: '请先添加全局模型',
         agents_stop_using: '停止使用此专家',
         agents_choose: '选择专家', agents_manage: '管理',
         agents_default: '默认助手', agents_default_desc: '使用全局默认配置',
         agents_switch_hint: '切换专家会开始一个新对话',
-        models_title: '服务商',
-        models_desc: '配置 Agent 共享的模型服务凭据',
+        models_add_hint: '选择服务商，填入 API Key，再从可用模型中选择一个。', models_add_title: '添加模型', models_add_confirm: '添加', models_key_hint: '同一个服务商的每个模型各自保存自己的 Key。', models_pick_placeholder: '请选择模型',
+        models_protocol_hint: '仅支持 OpenAI 兼容协议 API', models_base_hint: '默认使用所选服务商的地址；使用代理或私有网关时可直接修改。', models_test_connection: '测试连接', models_testing_connection: '正在测试连接…', models_connected: '连接成功，找到 {count} 个模型。', models_connected_empty: '连接成功，但该服务商没有返回模型。', models_connect_failed: '连接失败，请检查 API Key 和 Base URL。', models_model_waiting: '测试连接后选择模型', models_model_search_placeholder: '搜索或输入模型名称', models_use_typed: '使用“{name}”',
+        models_model_placeholder: '选择或输入模型名称', models_model_hint: '先填写 Base URL 与 API Key，随后自动获取可选模型，也可直接输入。', models_model_needs_credentials: '请先填写 Base URL 和 API Key。', models_discover: '获取模型列表', models_discover_loading: '正在获取模型列表…', models_discovered: '已获取 {count} 个模型，可选择或手动输入。', models_discover_empty: '该服务商没有返回模型，请手动输入名称。', models_discover_failed: '获取模型列表失败，请手动输入模型名称。',
+        models_empty_list: '尚未添加模型。添加模型并选择一个作为全局当前模型。', models_current: '当前使用', models_activate: '设为当前',
+        loading: '加载中…',
+        models_all_title: '全部模型',
+        models_delete_title: '删除模型', models_delete_confirm: '确定删除模型“{name}”？删除后需要重新添加。', models_delete_current_confirm: '“{name}”是当前模型。删除后所有专家都会提示未选择全局模型，直到你添加并选择一个新模型。确定删除？',
+        models_current_label: '所有专家正在使用', models_empty_title: '还没有添加模型', models_empty_hint: '添加一个模型后，所有专家都会使用它对话。',
+        models_title: '模型列表',
+        models_desc: '添加模型并选择所有专家共用的当前模型',
         models_section_vendors: '厂商凭据',
         models_section_vendors_desc: '一处配置，多个模型能力共享',
         models_section_capabilities: '模型能力',
-        models_add_vendor: '添加厂商',
+        models_add_vendor: '添加模型',
         models_provider: '厂商',
         models_model: '模型',
         models_configured: '已配置',
@@ -290,7 +295,6 @@ const I18N = {
         models_save_failed: '保存失败',
         models_cleared: '已清除',
         models_clear_failed: '清除失败',
-        models_pick_provider: '待选择',
         models_clear_confirm_title: '清除厂商凭据',
         models_clear_confirm_msg: '确认清除该厂商的 API Key 与 Base URL 吗？相关能力将不再可用。',
         cancel: '取消',
@@ -365,8 +369,8 @@ const I18N = {
         logs_title: '日志', logs_desc: '运行日志 (runtime.jsonl)',
         logs_live: '最近', logs_coming_msg: '正在加载最近的运行日志…',
         logs_empty: '暂无日志记录。',
-        capture_title: 'API 捕获', capture_desc: '查看指定服务商的有界 LLM 请求与响应记录。',
-        capture_warning: '即使凭据已脱敏，捕获的提示词与响应仍可能包含敏感内容。', capture_provider: '服务商',
+        capture_title: 'API 捕获', capture_desc: '查看指定模型的有界 LLM 请求与响应记录。',
+        capture_warning: '即使凭据已脱敏，捕获的提示词与响应仍可能包含敏感内容。', capture_provider: '模型',
         capture_start: '开始捕获', capture_switch: '切换捕获', capture_stop: '停止捕获', capture_clear: '清空记录',
         capture_active: '当前目标：', capture_inactive: '未捕获', capture_calls: '捕获记录', capture_empty: '暂无捕获调用',
         capture_open: '打开详情', capture_detail_title: '捕获的 API 调用', capture_close: '关闭', capture_input: '输入', capture_output: '输出', capture_http_request_body: '原始 HTTP 请求 Body', capture_http_response_body: '原始 HTTP 响应 Body', capture_copy: '复制', capture_copied: '已复制', capture_copy_failed: '复制失败',
@@ -375,7 +379,7 @@ const I18N = {
         capture_preview_truncated: '预览已截断（省略 {count} 字节；显示头部和尾部）', capture_detail_truncated: '列表预览已截断；下方已按需加载完整的有界记录。',
         capture_agent: '专家', capture_run: '运行', capture_duration: '耗时', capture_characters: '字符', capture_tokens: 'Token',
         capture_input_short: '输入', capture_output_short: '输出', capture_status_success: '成功', capture_status_error: '错误',
-        capture_status_failed: '失败', capture_status_running: '运行中', capture_status_in_progress: '进行中', capture_catalog_loading: '正在加载服务商…',
+        capture_status_failed: '失败', capture_status_running: '运行中', capture_status_in_progress: '进行中', capture_catalog_loading: '正在加载模型…',
         new_chat: '新对话',
         session_history: '历史会话',
         today: '今天', yesterday: '昨天', earlier: '更早',
@@ -454,7 +458,7 @@ const I18N = {
     en: {
         console: 'Console',
         nav_chat: 'Chat', nav_manage: 'Management', nav_monitor: 'Monitor',
-        menu_chat: 'Chat', menu_agents: 'Experts', menu_config: 'Config', menu_models: 'Providers', menu_bibit_models: 'Local models', menu_tools: 'Tools', menu_plugins: 'Plugins', menu_security: 'Security', menu_mcp: 'MCP', menu_skills: 'Skills',
+        menu_chat: 'Chat', menu_agents: 'Experts', menu_config: 'Config', menu_models: 'Models', menu_bibit_models: 'Local models', menu_tools: 'Tools', menu_plugins: 'Plugins', menu_security: 'Security', menu_mcp: 'MCP', menu_skills: 'Skills',
         bibit_models_title: 'Local models', bibit_models_desc: 'On-device models are served by the AI Gateway; this page shows their state read-only.', bibit_models_refresh: 'Refresh',
         bibit_models_llm: 'Large language model', bibit_models_embed: 'Embedding model',
         bibit_models_running: 'Running', bibit_models_loaded: 'Loaded', bibit_models_stopped: 'Not loaded', bibit_models_starting: 'Loading', bibit_models_unknown: 'Unknown state',
@@ -478,9 +482,6 @@ const I18N = {
         agents_description_zh: 'Chinese description', agents_description_zh_placeholder: 'What is this expert especially good at, in Chinese?',
         agents_soul: 'Soul', agents_soul_placeholder: "Describe the expert's goals, workflow, and output requirements...",
         agents_model: 'Model', agents_default_model: 'Use default main model',
-        agents_effort: 'Reasoning effort',
-        effort_off: 'Off', effort_low: 'Low (default)',
-        effort_high: 'High', effort_max: 'Max',
         agents_tools: 'Tools', agents_skills: 'Skills', agents_plugins: 'Plugins', agents_mcps: 'MCP', agents_select_all: 'Select all',
         agents_no_capabilities: 'No items available', agents_name_required: 'Enter an expert name',
         agents_capability_preset: 'Default capability, always on for every expert',
@@ -492,20 +493,28 @@ const I18N = {
         agents_new_session: 'New session', agents_current_locked: 'Bound to current session',
         agents_unavailable: 'Agent unavailable', agents_unavailable_hint: 'The Agent bound to this session is unavailable. Start a new session.',
         agents_choose_hint: 'Choose an expert to start a session',
-        model_setup_title: 'The selected Agent has no model',
-        model_setup_steps: 'Add a provider and API Key, then select a model for this Agent. Chat is disabled until setup is complete.',
-        model_setup_provider: 'Configure provider', model_setup_agent: 'Select model',
-        model_setup_input_hint: 'Configure a provider and model for this Agent first',
+        model_setup_title: 'API Key not configured',
+        model_setup_steps: 'Add and select a model in Models. Local commands such as opening the browser do not need an API Key.',
+        model_setup_provider: 'Add model',
+        model_setup_input_hint: 'Add the global model first',
         agents_stop_using: 'Stop using this Expert',
         agents_choose: 'Choose Expert', agents_manage: 'Manage',
         agents_default: 'Default assistant', agents_default_desc: 'Use the global default configuration',
         agents_switch_hint: 'Switching experts starts a new chat',
-        models_title: 'Providers',
-        models_desc: 'Configure model-service credentials shared by Agents',
+        models_add_hint: 'Pick a provider, paste the API key, then choose one of its models.', models_add_title: 'Add model', models_add_confirm: 'Add', models_key_hint: 'Every model keeps its own key, even within one provider.', models_pick_placeholder: 'Select a model',
+        models_protocol_hint: 'OpenAI-compatible APIs only', models_base_hint: 'Defaults to the provider endpoint; edit it for a proxy or private gateway.', models_test_connection: 'Test connection', models_testing_connection: 'Testing connection…', models_connected: 'Connected, {count} models found.', models_connected_empty: 'Connected, but the provider returned no models.', models_connect_failed: 'Connection failed; check the API key and base URL.', models_model_waiting: 'Test the connection to pick a model', models_model_search_placeholder: 'Search or type a model name', models_use_typed: 'Use “{name}”',
+        models_model_placeholder: 'Select or enter a model name', models_model_hint: 'Fill the base URL and API key first; the model list loads automatically. Manual entry also works.', models_model_needs_credentials: 'Fill the base URL and API key first.', models_discover: 'Load models', models_discover_loading: 'Loading models…', models_discovered: '{count} models found; pick one or type a name.', models_discover_empty: 'The provider returned no models; type the name manually.', models_discover_failed: 'Could not load models; enter the model name manually.',
+        models_empty_list: 'No models yet. Add one and pick it as the current global model.', models_current: 'In use', models_activate: 'Use this model',
+        loading: 'Loading…',
+        models_all_title: 'All models',
+        models_delete_title: 'Delete model', models_delete_confirm: 'Delete the model “{name}”? You will have to add it again.', models_delete_current_confirm: '“{name}” is the current model. After deleting it every expert reports that no global model is selected until you add and pick a new one. Delete anyway?',
+        models_current_label: 'Every expert is using', models_empty_title: 'No models yet', models_empty_hint: 'Add one model and every expert will chat through it.',
+        models_title: 'Models',
+        models_desc: 'Add models and choose the one every expert uses',
         models_section_vendors: 'Provider Credentials',
         models_section_vendors_desc: 'Configured once, shared by multiple model capabilities',
         models_section_capabilities: 'Capabilities',
-        models_add_vendor: 'Add Provider',
+        models_add_vendor: 'Add model',
         models_provider: 'Provider',
         models_model: 'Model',
         models_configured: 'configured',
@@ -536,7 +545,6 @@ const I18N = {
         models_save_failed: 'Save failed',
         models_cleared: 'Cleared',
         models_clear_failed: 'Clear failed',
-        models_pick_provider: 'Pick a provider',
         models_clear_confirm_title: 'Clear provider credentials',
         models_clear_confirm_msg: 'Remove this provider\'s API Key and Base URL? Capabilities relying on it will stop working.',
         cancel: 'Cancel',
@@ -612,8 +620,8 @@ const I18N = {
         logs_title: 'Logs', logs_desc: 'Runtime log (runtime.jsonl)',
         logs_live: 'Recent', logs_coming_msg: 'Loading the recent runtime log…',
         logs_empty: 'No log records yet.',
-        capture_title: 'API Capture', capture_desc: 'Inspect bounded LLM request and response records for one Provider.',
-        capture_warning: 'Captured prompts and responses may contain sensitive content even after credentials are redacted.', capture_provider: 'Provider',
+        capture_title: 'API Capture', capture_desc: 'Inspect bounded LLM request and response records for one model.',
+        capture_warning: 'Captured prompts and responses may contain sensitive content even after credentials are redacted.', capture_provider: 'Model',
         capture_start: 'Start capture', capture_switch: 'Switch capture', capture_stop: 'Stop capture', capture_clear: 'Clear records',
         capture_active: 'Active target:', capture_inactive: 'Not capturing', capture_calls: 'Captured calls', capture_empty: 'No captured calls',
         capture_open: 'Open detail', capture_detail_title: 'Captured API call', capture_close: 'Close', capture_input: 'Input', capture_output: 'Output', capture_http_request_body: 'Raw HTTP request body', capture_http_response_body: 'Raw HTTP response body', capture_copy: 'Copy', capture_copied: 'Copied', capture_copy_failed: 'Copy failed',
@@ -622,7 +630,7 @@ const I18N = {
         capture_preview_truncated: 'Preview truncated ({count} bytes omitted; head and tail shown)', capture_detail_truncated: 'The list preview was truncated; the full bounded record is loaded below.',
         capture_agent: 'Agent', capture_run: 'Run', capture_duration: 'Duration', capture_characters: 'chars', capture_tokens: 'Tokens',
         capture_input_short: 'Input', capture_output_short: 'Output', capture_status_success: 'Success', capture_status_error: 'Error',
-        capture_status_failed: 'Failed', capture_status_running: 'Running', capture_status_in_progress: 'In progress', capture_catalog_loading: 'Loading Providers…',
+        capture_status_failed: 'Failed', capture_status_running: 'Running', capture_status_in_progress: 'In progress', capture_catalog_loading: 'Loading models…',
         new_chat: 'New Chat',
         session_history: 'History',
         today: 'Today', yesterday: 'Yesterday', earlier: 'Earlier',
@@ -875,7 +883,6 @@ function applyI18n() {
     document.querySelectorAll('[data-tip-key]').forEach(el => {
         el.setAttribute('data-tooltip', t(el.dataset.tipKey));
     });
-    applyProviderKeyHint();
     if (runtimeStatusPayload) renderRuntimeStatus(runtimeStatusPayload);
     installCfgTipPortal();
     
@@ -2918,11 +2925,11 @@ function updateActiveRunControls() {
 
 function updateComposerInteractionState() {
     const missingAgent = !activeAgent;
-    const unavailable = activeAgent?.available === false;
     const needsModelSetup = modelSetupRequired();
+    const unavailable = activeAgent?.available === false && !needsModelSetup;
     const approvalBlocked = hasPendingApproval();
-    chatInput.disabled = missingAgent || unavailable || approvalBlocked;
-    if (attachBtn) attachBtn.disabled = missingAgent || unavailable || approvalBlocked;
+    chatInput.disabled = missingAgent || activeAgent?.available === false || approvalBlocked;
+    if (attachBtn) attachBtn.disabled = missingAgent || activeAgent?.available === false || approvalBlocked;
     chatInput.placeholder = t(
         approvalBlocked
             ? 'approval_input_blocked'
@@ -5982,50 +5989,6 @@ document.addEventListener('click', () => {
 
 function getDropdownValue(el) { return el._ddValue || ''; }
 
-function initAgentModelDropdown() {
-    const dropdown = document.getElementById('agent-form-model-dropdown');
-    const toggle = dropdown?.querySelector('.agent-model-dropdown-toggle');
-    if (!dropdown || !toggle || dropdown._modelDropdownBound) return;
-    toggle.addEventListener('click', event => {
-        event.stopPropagation();
-        document.querySelectorAll('.cfg-dropdown.open').forEach(item => {
-            if (item !== dropdown) {
-                item.classList.remove('open');
-                item.querySelector('.agent-model-dropdown-toggle')?.setAttribute('aria-expanded', 'false');
-            }
-        });
-        dropdown.classList.toggle('open');
-        toggle.setAttribute('aria-expanded', dropdown.classList.contains('open') ? 'true' : 'false');
-    });
-    dropdown._modelDropdownBound = true;
-}
-
-function renderAgentModelOptions(models) {
-    const dropdown = document.getElementById('agent-form-model-dropdown');
-    const menu = document.getElementById('agent-model-options');
-    const input = document.getElementById('agent-form-model-name');
-    if (!dropdown || !menu || !input) return;
-    menu.replaceChildren();
-    (models || []).forEach(model => {
-        const modelId = String(model.id || '').trim();
-        if (!modelId) return;
-        const item = document.createElement('div');
-        item.className = 'cfg-dropdown-item';
-        item.dataset.value = modelId;
-        item.textContent = String(model.name || modelId);
-        item.addEventListener('click', event => {
-            event.stopPropagation();
-            input.value = modelId;
-            menu.querySelectorAll('.cfg-dropdown-item').forEach(option => {
-                option.classList.toggle('active', option === item);
-            });
-            dropdown.classList.remove('open');
-            dropdown.querySelector('.agent-model-dropdown-toggle')?.setAttribute('aria-expanded', 'false');
-        });
-        menu.appendChild(item);
-    });
-}
-
 // =====================================================================
 // Skills View
 // =====================================================================
@@ -6091,8 +6054,10 @@ function renderMcpServers(servers) {
     list.replaceChildren();
     // 插件随包提供的 MCP 属于插件的成员：状态在「插件」页随插件显示，这里只
     // 管理独立 MCP，免得同一台 server 在两个页面各说一遍、还可能说得不一致。
-    const pluginOwned = servers.filter(server => server.owner_plugin_id);
-    servers = servers.filter(server => !server.owner_plugin_id);
+    // 专家私有 MCP 是专家包的一部分，不是设备级服务器；MCP 页只管理公有
+    // Server。插件页负责展示插件成员（包括私有专家的插件）自己的状态。
+    const pluginOwned = servers.filter(server => server.owner_plugin_id && !server.private);
+    servers = servers.filter(server => !server.owner_plugin_id && !server.private);
     if (pluginNote) {
         pluginNote.textContent = pluginOwned.length
             ? `${t('mcp_plugin_owned_note')}（${pluginOwned.length}）`
@@ -6703,7 +6668,6 @@ let agentCatalogEpoch = 0;
 let editingAgentId = '';
 let agentEditorEpoch = 0;
 let agentEditorSnapshot = null;
-let agentEditorProvidersReady = false;
 let agentEditorSaving = false;
 let pendingAgentAvatarFile = null;
 let pendingAgentAvatarUrl = '';
@@ -6755,28 +6719,6 @@ function renderAgentAvatarPicker(avatar) {
         </button>
     `).join('');
     selectAgentAvatar(avatar || '🤖', false);
-}
-
-const AGENT_EFFORTS = ['off', 'low', 'high', 'max'];
-
-function agentEffortLabel(effort) {
-    return t(`effort_${AGENT_EFFORTS.includes(effort) ? effort : 'low'}`);
-}
-
-function initAgentEffortDropdown(selected) {
-    const dropdown = document.getElementById('agent-form-effort');
-    if (!dropdown) return;
-    initDropdown(
-        dropdown,
-        AGENT_EFFORTS.map(value => ({value, label: agentEffortLabel(value)})),
-        AGENT_EFFORTS.includes(selected) ? selected : 'low',
-        () => {},
-    );
-}
-
-function selectedAgentEffort() {
-    const value = getDropdownValue(document.getElementById('agent-form-effort'));
-    return AGENT_EFFORTS.includes(value) ? value : 'low';
 }
 
 async function uploadAgentAvatar(input) {
@@ -7234,9 +7176,10 @@ function renderAgentsView() {
 }
 
 function agentModelLabel(agent) {
-    if (!agent.model?.provider || !agent.model?.name) return t('agents_unavailable');
-    const provider = agentCatalog?.providers?.find(item => item.id === agent.model.provider);
-    return `${provider?.name || agent.model.provider} · ${agent.model.name} · ${agentEffortLabel(agent.model.effort)}`;
+    const current = (agentCatalog?.models || []).find(item => item.current);
+    return current
+        ? `${current.provider_label} · ${current.name}`
+        : (currentLang === 'en' ? 'Global model not configured' : '尚未配置全局模型');
 }
 
 async function ensureAgentCatalog() {
@@ -7248,24 +7191,16 @@ async function ensureAgentCatalog() {
                 fetch(`${PUBLIC_API_BASE}/capabilities/tool`).then(responseJson),
                 fetch(`${PUBLIC_API_BASE}/capabilities/skill`).then(responseJson),
                 fetch(`${PUBLIC_API_BASE}/mcp-servers`).then(responseJson),
-                fetch(`${PUBLIC_API_BASE}/providers`).then(responseJson),
-            ]).then(([toolsResult, skillsResult, mcpResult, providersResult]) => {
+                fetch(`${PUBLIC_API_BASE}/models`).then(responseJson),
+            ]).then(([toolsResult, skillsResult, mcpResult, modelsResult]) => {
                 if (agentCatalogEpoch !== epoch) return null;
-                const providerResponse = providersResult.status === 'fulfilled'
-                    ? providersResult.value : null;
-                if (!providerResponse || providerResponse.status !== 'success') {
-                    throw new Error(providerResponse?.message || (currentLang === 'zh'
-                        ? '服务商目录不可用' : 'Provider catalog unavailable'));
-                }
                 const catalogData = result => result.status === 'fulfilled'
                     && result.value?.status === 'success' ? result.value.data || [] : [];
                 const catalog = {
                     tools: catalogData(toolsResult),
                     skills: catalogData(skillsResult),
                     mcps: catalogData(mcpResult),
-                    providers: (providerResponse.data || []).filter(provider => provider.configured).map(
-                        provider => ({ ...provider, name: provider.label })
-                    ),
+                    models: catalogData(modelsResult),
                 };
                 agentCatalog = catalog;
                 return catalog;
@@ -7295,7 +7230,16 @@ function selectedAgentCapabilityIds(type) {
     if (target.dataset.wildcard === 'true' && inputs.every(input => input.checked)) {
         return ['*'];
     }
-    return inputs.filter(input => input.checked).map(input => input.value);
+    const visible = inputs.filter(input => input.checked).map(input => input.value);
+    // 插件成员不在本组显示，但仍属于这个专家：保留原值，别让一次保存把它们
+    // 从 agent.yaml 里抹掉。
+    let hidden = [];
+    try {
+        hidden = JSON.parse(target.dataset.hidden || '[]');
+    } catch {
+        hidden = [];
+    }
+    return [...new Set([...visible, ...hidden])];
 }
 
 function newAgentCapabilitySelection(type, items) {
@@ -7332,11 +7276,29 @@ function renderAgentCapabilityOptions(type, items, selected) {
     target.onchange = () => {
         target.dataset.touched = 'true';
     };
-    items = items.filter(item => type === 'plugins' || item.private === true || !(item.plugin_id || item.owner_plugin_id));
+    // 插件提供的技能和 MCP 只在「插件」分组出现：勾选那个插件就等于启用它带来
+    // 的全部成员，再在技能 / MCP 里列一遍是重复，而且它们的勾选状态由插件决定。
+    // MCP 另外只暴露公有的：专家包内的私有 MCP 由 Runtime 自动注入，
+    // 在编辑器的 MCP 分组里只会制造一个无法取消的噪声项。
+    // 隐藏掉的名字仍然记在 agent.yaml 里（运行时靠它们解析），所以把原来选中
+    // 的那些存进 dataset.hidden，保存时再合并回去，不能因为看不见就丢掉。
+    const owned = item => Boolean(item.plugin_id || item.owner_plugin_id)
+        || (type === 'mcps' && item.private === true);
+    const hidden = type === 'plugins'
+        ? []
+        : items.filter(owned).map(item => String(item.name || item.id || ''));
+    const kept = hidden.filter(name => (selected || []).includes(name));
+    target.dataset.hidden = JSON.stringify(kept);
+    items = items.filter(item => type === 'plugins' || !owned(item));
     target.dataset.pending = 'false';
     target.dataset.selection = JSON.stringify(selected || []);
     const known = new Set(items.map(item => String(item.name || item.id || '')));
-    items = [...items, ...(selected || []).filter(id => id !== '*' && !known.has(id)).map(id => ({ name: id }))];
+    // 名字仍选中但目录里找不到的条目不隐藏，保留勾选状态以免悄悄丢掉配置；
+    // 已经判定为插件成员的必须排除，否则它们会从隐藏名单里又冒出来。
+    const suppressed = new Set(hidden);
+    items = [...items, ...(selected || [])
+        .filter(id => id !== '*' && !known.has(id) && !suppressed.has(id))
+        .map(id => ({ name: id }))];
     const selectedSet = new Set(selected || []);
     const selectsAll = selectedSet.has('*');
     target.dataset.wildcard = selectsAll ? 'true' : 'false';
@@ -7354,7 +7316,13 @@ function renderAgentCapabilityOptions(type, items, selected) {
         const details = [description, unavailableReason, presetNote, privateNote].filter(Boolean).join(' · ');
         const forced = item.preset === true || item.private === true;
         const locked = item.enabled === false || forced;
-        return `<label class="agent-capability-item${item.enabled === false ? ' opacity-60' : ''}" title="${escapeAttribute(details)}">
+        // 不用 title：原生悬停气泡是浏览器画的浮层，改不了样式，压在锁定行上
+        // 很难看。说明文字直接排在行内，允许换行显示完整内容。
+        const classes = ['agent-capability-item'];
+        if (item.enabled === false) classes.push('opacity-60');
+        if (forced) classes.push('agent-capability-item-locked');
+        if (item.private === true) classes.push('agent-capability-item-private');
+        return `<label class="${classes.join(' ')}">
             <input type="checkbox" value="${escapeAttribute(name)}" data-preset="${forced ? 'true' : 'false'}" ${forced || selectsAll || selectedSet.has(name) ? 'checked' : ''} ${locked ? 'disabled' : ''}>
             <span><strong>${escapeHtml(label)}</strong>${details ? `<small>${escapeHtml(details)}</small>` : ''}</span>
         </label>`;
@@ -7365,7 +7333,6 @@ async function openAgentEditor(agent = null) {
     if (agentEditorSaving) return;
     const epoch = ++agentEditorEpoch;
     agentEditorSnapshot = agent ? JSON.parse(JSON.stringify(agent)) : null;
-    agentEditorProvidersReady = false;
     document.getElementById('agent-editor-save').disabled = true;
     editingAgentId = agent ? agent.id : '';
     clearPendingAgentAvatar();
@@ -7386,8 +7353,6 @@ async function openAgentEditor(agent = null) {
     overlay.classList.add('flex');
     document.body.classList.add('agent-editor-open');
     document.getElementById('agent-form-name').focus();
-    document.getElementById('agent-form-model-name').value = agent?.model?.name || '';
-    initAgentEffortDropdown(agent?.model?.effort);
     ['tools', 'skills', 'plugins', 'mcps'].forEach(type => {
         const target = document.getElementById(`agent-form-${type}`);
         target.dataset.selection = JSON.stringify(agent?.[type] || []);
@@ -7402,9 +7367,12 @@ async function openAgentEditor(agent = null) {
             if (epoch !== agentEditorEpoch) return;
             if (result.status !== 'success') throw Error(result.message || 'Catalog unavailable');
             const items = (result.data || [])
-                .filter(item => type === 'plugins' || item.private === true || !(item.plugin_id || item.owner_plugin_id))
                 .map(item => type === 'plugins' ? { ...item, name: item.id, display_name: item.name || item.id } : item);
-            const selected = agent ? agent[type] : newAgentCapabilitySelection(type, items);
+            const visible = type === 'plugins'
+                ? items
+                : items.filter(item => !(item.plugin_id || item.owner_plugin_id)
+                    && !(type === 'mcps' && item.private === true));
+            const selected = agent ? agent[type] : newAgentCapabilitySelection(type, visible);
             agentCapabilityCatalog[type] = {items, selected, pending: false};
             renderAgentCapabilityOptions(type, items, selected);
             if (button) button.disabled = false;
@@ -7413,39 +7381,9 @@ async function openAgentEditor(agent = null) {
             target.textContent = error.message;
         });
     });
-    try {
-        const result = await fetch(`${PUBLIC_API_BASE}/providers`).then(responseJson);
-        if (epoch !== agentEditorEpoch) return;
-        if (result.status !== 'success') throw Error(result.message || 'Provider catalog unavailable');
-        const catalog = { providers: (result.data || []).filter(item => item.configured).map(item => ({ ...item, name: item.label })) };
-        const providerDropdown = document.getElementById('agent-form-provider');
-        // Preselect the only configured provider for convenience. Keep the
-        // empty placeholder when none exists so the draft can be saved and
-        // configured later.
-        const selectedProvider = agent?.model?.provider
-            || (catalog.providers.length === 1 ? catalog.providers[0]?.id : '')
-            || '';
-        initDropdown(
-            providerDropdown,
-            catalog.providers.map(provider => ({
-                value: provider.id,
-                label: provider.name,
-            })),
-            selectedProvider,
-            () => onAgentProviderChanged(),
-            {placeholder: t('models_pick_provider')},
-        );
-        initAgentModelDropdown();
-        renderAgentModelOptions([]);
-        document.getElementById('agent-model-discovery-status').textContent = '';
-        if (selectedProvider) discoverAgentModels(selectedProvider);
-        agentEditorProvidersReady = true;
-        document.getElementById('agent-editor-save').disabled = false;
-    } catch (error) {
-        if (epoch !== agentEditorEpoch) return;
-        status.textContent = error.message;
-        status.classList.add('error');
-    }
+    // Models are global: the expert editor owns no model selection, so a
+    // save never depends on the model list or a legacy Provider catalog.
+    document.getElementById('agent-editor-save').disabled = false;
 }
 
 function editAgent(agentId) {
@@ -7478,22 +7416,13 @@ function toggleAllAgentCapabilities(type) {
 }
 
 async function saveAgent() {
-    if (!agentEditorProvidersReady || document.getElementById('agent-editor-save').disabled) return;
+    if (document.getElementById('agent-editor-save').disabled) return;
     const name = document.getElementById('agent-form-name').value.trim();
     const status = document.getElementById('agent-editor-status');
     if (!name) {
         status.textContent = t('agents_name_required');
         status.className = 'agent-editor-status error';
         document.getElementById('agent-form-name').focus();
-        return;
-    }
-    const provider = getDropdownValue(document.getElementById('agent-form-provider'));
-    const modelName = document.getElementById('agent-form-model-name').value.trim();
-    if (!provider && modelName) {
-        status.textContent = currentLang === 'zh'
-            ? '填写模型名称前请先选择服务商，也可以留空后稍后配置'
-            : 'Select a provider before entering a model name, or leave it empty to configure later';
-        status.className = 'agent-editor-status error';
         return;
     }
     const selected = type => selectedAgentCapabilityIds(type);
@@ -7511,9 +7440,7 @@ async function saveAgent() {
         description: document.getElementById('agent-form-description').value.trim(),
         description_zh: document.getElementById('agent-form-description-zh').value.trim(),
         soul: document.getElementById('agent-form-soul').value.trim(),
-        model: modelName
-            ? { provider, name: modelName, effort: selectedAgentEffort() }
-            : null,
+        model: null,
         tools: selected('tools'),
         skills: selected('skills'),
         plugins: selected('plugins'),
@@ -7541,7 +7468,7 @@ async function saveAgent() {
     }
     // 安全权限设置与执行模式都在安全控制台维护，专家编辑器不再改动它们。
     const processChange = false;
-    const nextRunChange = Boolean(editingAgentId && ['model', 'soul', 'tools', 'skills', 'plugins', 'mcps'].some(key => key in payload));
+    const nextRunChange = Boolean(editingAgentId && ['soul', 'tools', 'skills', 'plugins', 'mcps'].some(key => key in payload));
     const saveButton = document.getElementById('agent-editor-save');
     saveButton.disabled = true;
     agentEditorSaving = true;
@@ -7614,39 +7541,6 @@ async function saveAgent() {
     }
 }
 
-function onAgentProviderChanged() {
-    const providerId = getDropdownValue(document.getElementById('agent-form-provider'));
-    document.getElementById('agent-form-model-name').value = '';
-    renderAgentModelOptions([]);
-    discoverAgentModels(providerId);
-}
-
-async function discoverAgentModels(providerId) {
-    const status = document.getElementById('agent-model-discovery-status');
-    const options = document.getElementById('agent-model-options');
-    if (!providerId || !status || !options) return;
-    status.textContent = currentLang === 'zh' ? '正在获取模型列表…' : 'Loading models…';
-    try {
-        const response = await fetch(`${PUBLIC_API_BASE}/providers/${encodeURIComponent(providerId)}/models`);
-        const data = await responseJson(response);
-        if (!response.ok || data.status !== 'success') throw new Error(data.message || 'Discovery failed');
-        renderAgentModelOptions(data.data || []);
-        status.textContent = currentLang === 'zh'
-            ? `已获取 ${(data.data || []).length} 个模型，也可手动输入`
-            : `${(data.data || []).length} models found; manual entry is also supported`;
-    } catch (error) {
-        // 后端已把「超时 / 连不上 / 凭据被拒」翻译成具体原因（error envelope 的
-        // message）。以前这里无条件显示「无法获取模型列表」，用户看不出是网络、
-        // 地址写错还是 Key 过期 —— 保留原因，只在拿不到原因时回退到通用文案。
-        const reason = String((error && error.message) || '').trim();
-        const detail = reason && reason !== 'Discovery failed' ? reason : '';
-        status.textContent = detail
-            || (currentLang === 'zh'
-                ? '无法获取模型列表，请手动输入模型名称'
-                : 'Could not load models; enter the model name manually');
-    }
-}
-
 function deleteAgent(agentId) {
     showConfirmDialog({
         title: t('agents_delete_title'),
@@ -7689,18 +7583,14 @@ function setActiveAgent(agent) {
     renderActiveAgent();
 }
 
-const MODEL_SETUP_REASONS = new Set([
-    'agent_model_required',
-]);
-
 function agentCanStartSession(agent) {
-    return agent?.available !== false
-        || MODEL_SETUP_REASONS.has(String(agent?.unavailable_reason || ''));
+    // A model-less Expert still answers local commands (for example
+    // "open the browser") from its BEFORE_RUN Hooks.
+    return agent?.available !== false;
 }
 
 function modelSetupRequired() {
-    return activeAgent?.available === false
-        && MODEL_SETUP_REASONS.has(String(activeAgent.unavailable_reason || ''));
+    return Boolean(activeAgent?.model_required);
 }
 
 function renderModelSetupReminder() {
@@ -7710,10 +7600,6 @@ function renderModelSetupReminder() {
 
 function openModelProviderSetup() {
     navigateTo('models');
-}
-
-function openActiveAgentModelSetup() {
-    if (activeAgent) void openAgentEditor(activeAgent);
 }
 
 function renderActiveAgent() {
@@ -7761,10 +7647,8 @@ document.getElementById('agent-editor-overlay').addEventListener('click', event 
 // Model Providers
 // =====================================================================
 let modelsState = { templates: [], providers: [] };
-let editingProviderId = '';
-// The Provider record the modal is editing, kept for the API key hint.
-let editingProviderRecord = null;
 let selectedProviderTemplateId = 'custom';
+let providerModelChoices = [];
 const PROVIDER_TEMPLATES = [
     {id: 'openai', name: 'OpenAI', protocol: 'openai-compatible', default_base_url: 'https://api.openai.com/v1'},
     {id: 'anthropic', name: 'Anthropic', protocol: 'openai-compatible', default_base_url: 'https://api.anthropic.com/v1'},
@@ -7781,7 +7665,7 @@ const PROVIDER_TEMPLATES = [
     {id: 'azure', name: 'Azure OpenAI', protocol: 'openai-compatible', default_base_url: ''},
     {id: 'ollama', name: 'Ollama', protocol: 'openai-compatible', default_base_url: 'http://127.0.0.1:11434/v1'},
     {id: 'lm-studio', name: 'LM Studio', protocol: 'openai-compatible', default_base_url: 'http://127.0.0.1:1234/v1'},
-    {id: 'custom', name: 'Custom Provider', protocol: 'openai-compatible', default_base_url: ''},
+    {id: 'custom', name: 'Custom', protocol: 'openai-compatible', default_base_url: ''},
 ];
 
 function loadModelsView() {
@@ -7791,20 +7675,23 @@ function loadModelsView() {
     loading.classList.remove('hidden');
     content.classList.add('hidden');
     setModelsStatus('');
-    fetch(`${PUBLIC_API_BASE}/providers`).then(responseJson).then(data => {
-        if (data.status !== 'success') throw new Error(data.message || 'Failed to load providers');
+    fetch(`${PUBLIC_API_BASE}/models`).then(responseJson).then(data => {
+        if (data.status !== 'success') throw new Error(data.message || 'Failed to load models');
         modelsState = {
             templates: PROVIDER_TEMPLATES,
             providers: (data.data || []).map(provider => ({
                 ...provider,
-                name: provider.label,
-                protocol: provider.parameters?.protocol || 'openai-compatible',
+                // The API calls the model name ``name``; keep it as-is so the
+                // list, the picker and the capture page agree on one label.
+                label: `${provider.provider_label} · ${provider.name}`,
+                protocol: 'openai-compatible',
             })),
         };
         invalidateAgentCatalog();
         renderProvidersSection();
         loading.classList.add('hidden');
-        content.classList.remove('hidden');
+        // The empty state owns the call to action until a model exists.
+        content.classList.toggle('hidden', !modelsState.providers.length);
     }).catch(error => {
         loading.innerHTML = `<span class="text-red-500">${escapeHtml(String(error))}</span>`;
     });
@@ -7820,54 +7707,293 @@ function setModelsStatus(message) {
 function renderProvidersSection() {
     const target = document.getElementById('models-providers-list');
     if (!target) return;
-    if (!modelsState.providers.length) {
-        target.innerHTML = '<p class="text-sm text-slate-400">尚未配置服务商。添加服务商后即可为 Agent 选择模型。</p>';
+    const current = modelsState.providers.find(item => item.current);
+    const currentCard = document.getElementById('models-current-card');
+    const currentName = document.getElementById('models-current-name');
+    if (currentCard) currentCard.classList.toggle('hidden', !current);
+    if (currentName) {
+        currentName.textContent = current
+            ? `${current.provider_label} · ${current.name}`
+            : '';
+    }
+    const empty = document.getElementById('models-empty-card');
+    const table = document.getElementById('models-content');
+    const list = modelsState.providers;
+    if (empty) empty.classList.toggle('hidden', list.length > 0);
+    if (table) table.classList.toggle('hidden', list.length === 0);
+    if (!list.length) {
+        target.innerHTML = '';
         return;
     }
-    target.innerHTML = modelsState.providers.map(provider => `
-        <button type="button" onclick="openProviderEditor('${escapeAttribute(provider.id)}')"
-                class="w-full flex items-center justify-between gap-3 p-3 rounded-lg border border-slate-200 dark:border-white/10 text-left">
-            <span><strong class="block">${escapeHtml(provider.name || provider.provider)}</strong>
-                <small class="text-slate-400">${escapeHtml(provider.protocol)} · ${escapeHtml(provider.base_url || '')}</small></span>
-            <span class="text-xs ${provider.configured ? 'text-emerald-500' : 'text-amber-500'}">
-                ${provider.configured ? 'Configured' : 'Incomplete'}
+    // A model file is immutable: the row offers activation and deletion, and
+    // never an edit form. The current model cannot be deleted.
+    target.innerHTML = list.map(provider => {
+        const id = escapeAttribute(provider.id);
+        const isCurrent = Boolean(provider.current);
+        const status = isCurrent
+            ? `<span class="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-600 dark:text-emerald-400">
+                   <i class="fas fa-circle text-[0.4rem]"></i>${escapeHtml(t('models_current'))}</span>`
+            : provider.configured
+                ? ''
+                : `<span class="inline-flex items-center gap-1.5 text-xs text-amber-600 dark:text-amber-400">
+                       <i class="fas fa-triangle-exclamation text-[0.7rem]"></i>${escapeHtml(t('models_not_configured'))}</span>`;
+        // Every model can be deleted, including the current one: a device
+        // whose only model has a bad key must not be stuck.
+        const actions = `${isCurrent
+            ? ''
+            : `<button type="button" onclick="activateModelRecord('${id}')"
+                        class="px-3 py-1.5 rounded-lg bg-primary-500 hover:bg-primary-600 text-white text-xs font-medium
+                               disabled:opacity-50">${escapeHtml(t('models_activate'))}</button>`}
+                    <button type="button" onclick="deleteModelRecord('${id}')"
+                        class="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 text-slate-500 dark:text-slate-400
+                               hover:border-red-300 hover:text-red-500 text-xs">${escapeHtml(t('models_custom_delete'))}</button>`;
+        return `
+        <div class="flex items-center justify-between gap-3 px-3 py-3 rounded-lg border transition-colors
+                    ${isCurrent
+                        ? 'border-primary-200 dark:border-primary-800/60 bg-primary-50/40 dark:bg-primary-900/10'
+                        : 'border-slate-200 dark:border-white/10 hover:border-slate-300 dark:hover:border-white/20'}">
+            <span class="min-w-0 flex items-center gap-3">
+                <span class="w-8 h-8 rounded-lg bg-slate-100 dark:bg-white/5 text-slate-500 dark:text-slate-300
+                             flex items-center justify-center flex-shrink-0">
+                    <i class="fas fa-microchip text-xs"></i>
+                </span>
+                <span class="min-w-0">
+                    <strong class="block truncate text-sm text-slate-800 dark:text-slate-100">${escapeHtml(provider.name)}</strong>
+                    <small class="block truncate text-xs text-slate-400">${escapeHtml(provider.provider_label)}</small>
+                </span>
             </span>
-        </button>`).join('');
+            <span class="flex items-center gap-2 shrink-0">${status}${actions}</span>
+        </div>`;
+    }).join('');
+}
+
+async function activateModelRecord(modelId) {
+    const response = await fetch(`${PUBLIC_API_BASE}/models/${encodeURIComponent(modelId)}/activate`, {
+        method: 'POST',
+    });
+    if (!response.ok) {
+        const data = await responseJson(response);
+        setModelsStatus(data.message || 'Failed to activate model.');
+        return;
+    }
+    setModelsStatus('');
+    loadModelsView();
+}
+
+async function deleteModelRecord(modelId) {
+    const model = modelsState.providers.find(item => item.id === modelId);
+    const confirmed = await new Promise(resolve => {
+        showConfirmDialog({
+            title: t('models_delete_title'),
+            message: model?.current
+                ? t('models_delete_current_confirm').replace('{name}', model.name)
+                : t('models_delete_confirm').replace('{name}', model?.name || modelId),
+            okText: t('models_custom_delete'),
+            onConfirm: () => resolve(true),
+            onCancel: () => resolve(false),
+        });
+    });
+    if (!confirmed) return;
+    const response = await fetch(`${PUBLIC_API_BASE}/models/${encodeURIComponent(modelId)}`, {
+        method: 'DELETE',
+    });
+    if (response.status !== 204) {
+        const data = await responseJson(response);
+        setModelsStatus(data.message || 'Failed to delete model.');
+        return;
+    }
+    setModelsStatus('');
+    loadModelsView();
 }
 
 function openProviderPicker() {
-    const picker = document.getElementById('provider-picker');
-    picker.innerHTML = modelsState.templates.map(template => `
-        <button type="button" class="provider-picker-item" onclick="selectProviderTemplate('${escapeAttribute(template.id)}')">
-            <strong>${escapeHtml(template.name)}</strong>
-            <small>${escapeHtml(template.protocol)}</small>
-        </button>`).join('');
-    document.getElementById('provider-picker-overlay').classList.remove('hidden');
+    // One dialog, three steps: service, API key, model. The separate service
+    // picker screen sent people through two dialogs before they could type a
+    // key, so it is gone; the service is the first field instead.
+    const preset = document.getElementById('custom-provider-preset');
+    preset.innerHTML = modelsState.templates.map(template =>
+        `<option value="${escapeAttribute(template.id)}">${escapeHtml(template.name)}</option>`
+    ).join('');
+    selectedProviderTemplateId = 'custom';
+    preset.value = 'custom';
+    openProviderModal(null, null);
 }
 
-function closeProviderPicker() {
-    document.getElementById('provider-picker-overlay').classList.add('hidden');
-}
-
-function selectProviderTemplate(templateId) {
-    closeProviderPicker();
-    editingProviderId = '';
+function applyProviderPreset() {
+    const preset = document.getElementById('custom-provider-preset');
+    const templateId = preset.value || 'custom';
     selectedProviderTemplateId = templateId;
     const template = modelsState.templates.find(item => item.id === templateId);
-    openProviderModal(null, template);
+    const custom = templateId === 'custom';
+    // A preset fills its endpoint from the vendor; a custom gateway starts
+    // empty. Both stay editable for a proxy or a private gateway.
+    document.getElementById('custom-provider-base').value =
+        custom ? '' : (template?.default_base_url || '');
+    providerModelChoices = [];
+    resetCustomProviderModels();
+    updateAddModelSubmit();
 }
 
-function openProviderEditor(providerId) {
-    editingProviderId = providerId;
-    const provider = modelsState.providers.find(item => item.id === providerId);
-    selectedProviderTemplateId = modelsState.templates.some(item => item.id === providerId)
-        ? providerId : 'custom';
-    openProviderModal(provider, null);
+function resetCustomProviderModels() {
+    providerModelChoices = [];
+    closeModelPanel();
+    document.getElementById('custom-provider-model').value = '';
+    const label = document.getElementById('custom-provider-model-label');
+    label.textContent = t('models_model_waiting');
+    label.classList.add('text-slate-400');
+    document.getElementById('custom-provider-model-status').textContent = t('models_model_hint');
+    const connection = document.getElementById('custom-provider-connection-status');
+    if (connection) {
+        connection.textContent = '';
+        connection.className = 'mt-1 text-xs text-slate-400';
+    }
 }
 
-function openCustomProviderModal(providerId = '') {
-    if (providerId) openProviderEditor(providerId);
-    else selectProviderTemplate('custom');
+function closeModelPanel() {
+    document.getElementById('custom-provider-model-panel').classList.add('hidden');
+}
+
+function openModelPanel() {
+    const panel = document.getElementById('custom-provider-model-panel');
+    if (!providerModelChoices.length) {
+        panel.classList.add('hidden');
+        return;
+    }
+    if (!panel.classList.contains('hidden')) {
+        closeModelPanel();
+        return;
+    }
+    panel.classList.remove('hidden');
+    const search = document.getElementById('custom-provider-model-search');
+    search.value = '';
+    renderModelChoices('');
+    search.focus();
+}
+
+function renderModelChoices(filter) {
+    const target = document.getElementById('custom-provider-model-options');
+    const query = String(filter || '').trim();
+    const selected = document.getElementById('custom-provider-model').value;
+    const names = providerModelChoices.filter(name =>
+        !query || name.toLowerCase().includes(query.toLowerCase())
+    );
+    target.replaceChildren();
+    if (query && !providerModelChoices.includes(query)) {
+        const custom = document.createElement('button');
+        custom.type = 'button';
+        custom.className = 'w-full flex items-center gap-2 px-3 py-2 text-sm text-left hover:bg-slate-50 dark:hover:bg-white/5';
+        custom.textContent = t('models_use_typed').replace('{name}', query);
+        custom.addEventListener('click', () => chooseProviderModel(query));
+        target.appendChild(custom);
+    }
+    names.forEach(name => {
+        const option = document.createElement('button');
+        option.type = 'button';
+        option.className = 'w-full flex items-center justify-between gap-2 px-3 py-2 text-sm text-left hover:bg-slate-50 dark:hover:bg-white/5';
+        const text = document.createElement('span');
+        text.className = 'truncate';
+        text.textContent = name;
+        option.appendChild(text);
+        if (name === selected) {
+            const check = document.createElement('i');
+            check.className = 'fas fa-check text-emerald-500';
+            option.appendChild(check);
+        }
+        option.addEventListener('click', () => chooseProviderModel(name));
+        target.appendChild(option);
+    });
+    if (!target.children.length) {
+        const empty = document.createElement('p');
+        empty.className = 'px-3 py-2 text-xs text-slate-400';
+        empty.textContent = t('models_discover_empty');
+        target.appendChild(empty);
+    }
+}
+
+function chooseProviderModel(name) {
+    const value = String(name || '').trim();
+    if (!value) return;
+    document.getElementById('custom-provider-model').value = value;
+    const label = document.getElementById('custom-provider-model-label');
+    label.textContent = value;
+    label.classList.remove('text-slate-400');
+    closeModelPanel();
+    updateAddModelSubmit();
+}
+
+function selectedModelName() {
+    return document.getElementById('custom-provider-model').value.trim();
+}
+
+function updateAddModelSubmit() {
+    const button = document.getElementById('custom-provider-modal-save');
+    if (!button) return;
+    const key = document.getElementById('custom-provider-key').value.trim();
+    const base = document.getElementById('custom-provider-base').value.trim();
+    button.disabled = !(key && base && selectedModelName());
+    const test = document.getElementById('custom-provider-test');
+    if (test) test.disabled = !(key && base);
+}
+
+function customProviderId() {
+    // A custom vendor is just "custom": the model entry carries its own
+    // endpoint and key, so a second name would only duplicate that data.
+    if (selectedProviderTemplateId !== 'custom') return selectedProviderTemplateId;
+    return 'custom';
+}
+
+function providerLabelFor() {
+    if (selectedProviderTemplateId !== 'custom') {
+        const template = modelsState.templates.find(
+            item => item.id === selectedProviderTemplateId
+        );
+        return template?.name || selectedProviderTemplateId;
+    }
+    return 'Custom';
+}
+
+// The model list belongs to the credentials: fill the endpoint and API key,
+// test the connection, and only then pick from what the provider offers.
+async function discoverCustomProviderModels() {
+    const status = document.getElementById('custom-provider-model-status');
+    const connection = document.getElementById('custom-provider-connection-status');
+    const base = document.getElementById('custom-provider-base').value.trim();
+    const key = document.getElementById('custom-provider-key').value.trim();
+    if (!status || !connection) return;
+    if (!base || !key) {
+        connection.textContent = t('models_model_needs_credentials');
+        connection.className = 'mt-1 text-xs text-amber-500';
+        return;
+    }
+    const providerId = customProviderId();
+    connection.textContent = t('models_testing_connection');
+    connection.className = 'mt-1 text-xs text-slate-400';
+    try {
+        const query = new URLSearchParams({ base_url: base, api_key: key });
+        const response = await fetch(
+            `${PUBLIC_API_BASE}/providers/${encodeURIComponent(providerId)}/models?${query}`
+        );
+        const data = await responseJson(response);
+        if (!response.ok || data.status !== 'success') {
+            throw new Error(data.message || 'Discovery failed');
+        }
+        const names = (data.data || [])
+            .map(item => String(item.name || item.id || ''))
+            .filter(Boolean);
+        providerModelChoices = names;
+        connection.textContent = names.length
+            ? t('models_connected').replace('{count}', String(names.length))
+            : t('models_connected_empty');
+        connection.className = 'mt-1 text-xs text-emerald-500';
+        status.textContent = t('models_discovered').replace('{count}', String(names.length));
+        openModelPanel();
+    } catch (error) {
+        providerModelChoices = [];
+        connection.textContent = t('models_connect_failed');
+        connection.className = 'mt-1 text-xs text-red-500';
+        status.textContent = String(error.message || t('models_discover_failed'));
+    }
+    updateAddModelSubmit();
 }
 
 function setCustomProviderModalStatus(message, error = false) {
@@ -7879,91 +8005,96 @@ function setCustomProviderModalStatus(message, error = false) {
     element.classList.toggle('text-primary-500', !error);
 }
 
-// A stored API key is never sent back to the browser, so the field opens empty
-// and the placeholder is the only thing that can tell the user a credential
-// already exists and that typing a value replaces it.  Same promise Harness
-// makes ("Configured — enter a new value to replace"); a language switch
-// re-applies data-i18n-placeholder, so this stays the last word on the field.
-function applyProviderKeyHint() {
-    const input = document.getElementById('custom-provider-key');
-    if (!input) return;
-    const configured = Boolean(editingProviderRecord &&
-        (editingProviderRecord.api_key_masked || editingProviderRecord.configured));
-    input.placeholder = t(configured ? 'models_custom_key_configured' : 'models_custom_key_placeholder');
-}
-
 function openProviderModal(provider, template) {
     const overlay = document.getElementById('custom-provider-modal-overlay');
-    document.getElementById('custom-provider-modal-title').textContent = provider ? 'Edit Provider' : 'Add Provider';
-    document.getElementById('custom-provider-name').value = provider?.name || template?.name || '';
-    document.getElementById('custom-provider-protocol').value = provider?.protocol || template?.protocol || 'openai-compatible';
-    document.getElementById('custom-provider-base').value = provider?.base_url || template?.default_base_url || '';
+    document.getElementById('custom-provider-modal-title').textContent = t('models_add_title');
     document.getElementById('custom-provider-key').value = '';
-    editingProviderRecord = provider || null;
-    applyProviderKeyHint();
     setCustomProviderModalStatus('');
-    const deleteButton = document.getElementById('custom-provider-modal-delete');
-    deleteButton.classList.toggle('hidden', !provider);
-    deleteButton.onclick = provider ? () => deleteProviderRecord(provider.id) : null;
+    document.getElementById('custom-provider-preset').onchange = applyProviderPreset;
+    document.getElementById('custom-provider-test').onclick = discoverCustomProviderModels;
+    document.getElementById('custom-provider-key-toggle').onclick = () => {
+        const input = document.getElementById('custom-provider-key');
+        const hidden = input.type === 'password';
+        input.type = hidden ? 'text' : 'password';
+        document.querySelector('#custom-provider-key-toggle i').className =
+            hidden ? 'fas fa-eye-slash' : 'fas fa-eye';
+    };
+    document.getElementById('custom-provider-model-toggle').onclick = openModelPanel;
+    document.getElementById('custom-provider-model-search').oninput = event =>
+        renderModelChoices(event.target.value);
+    document.getElementById('custom-provider-base').oninput = updateAddModelSubmit;
+    document.getElementById('custom-provider-key').oninput = updateAddModelSubmit;
+
+    document.getElementById('custom-provider-model-panel').onclick = event => event.stopPropagation();
+    document.getElementById('custom-provider-model-toggle').addEventListener('click', event => {
+        event.stopPropagation();
+    });
+    document.addEventListener('click', event => {
+        const wrapper = document.getElementById('custom-provider-model-panel')?.parentElement;
+        if (wrapper && !wrapper.contains(event.target)) closeModelPanel();
+    });
     document.getElementById('custom-provider-modal-cancel').onclick = closeCustomProviderModal;
+    document.getElementById('custom-provider-modal-close').onclick = closeCustomProviderModal;
     document.getElementById('custom-provider-modal-save').onclick = saveCustomProviderModal;
+    applyProviderPreset();
     overlay.classList.remove('hidden');
+    document.getElementById('custom-provider-key').focus();
 }
 
 function closeCustomProviderModal() {
+    closeModelPanel();
     document.getElementById('custom-provider-modal-overlay').classList.add('hidden');
-    editingProviderRecord = null;
-    editingProviderId = '';
 }
 
+// Esc closes the dialog unless the model list is open, in which case it only
+// dismisses that panel; clicking the backdrop behaves the same way.
+document.getElementById('custom-provider-modal-overlay').addEventListener('click', event => {
+    if (event.target !== event.currentTarget) return;
+    closeCustomProviderModal();
+});
+document.addEventListener('keydown', event => {
+    if (event.key !== 'Escape') return;
+    if (!document.getElementById('custom-provider-model-panel').classList.contains('hidden')) {
+        closeModelPanel();
+        return;
+    }
+    if (!document.getElementById('custom-provider-modal-overlay').classList.contains('hidden')) {
+        closeCustomProviderModal();
+    }
+});
+
 async function saveCustomProviderModal() {
-    const name = document.getElementById('custom-provider-name').value.trim();
-    const protocol = document.getElementById('custom-provider-protocol').value;
+    const providerLabel = providerLabelFor();
     const base = document.getElementById('custom-provider-base').value.trim();
     const key = document.getElementById('custom-provider-key').value.trim();
-    if (!name || !base) {
+    const modelName = selectedModelName();
+    if (!providerLabel || !base || !key || !modelName) {
         setCustomProviderModalStatus(t('models_custom_name_required') + ' / ' + t('models_custom_base_required'), true);
         return;
     }
     const payload = {
-        label: name,
+        provider_label: providerLabel,
         base_url: base,
-        parameters: { protocol },
+        protocol: 'openai-compatible',
+        name: modelName,
     };
     if (key) payload.api_key = key;
-    if (!editingProviderId) {
-        const customId = name.toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '') || 'provider';
-        payload.id = selectedProviderTemplateId === 'custom'
-            ? `custom:${customId}`
-            : selectedProviderTemplateId;
+    {
+        payload.provider_id = customProviderId();
         // Check if provider ID already exists
-        const existingProvider = modelsState.providers.find(p => p.id === payload.id);
+        const existingProvider = modelsState.providers.find(p => p.id === `${payload.provider_id}__${payload.name}`);
         if (existingProvider) {
             setCustomProviderModalStatus(t('models_custom_name_duplicate'), true);
             return;
         }
     }
-    const endpoint = editingProviderId
-        ? `${PUBLIC_API_BASE}/providers/${encodeURIComponent(editingProviderId)}`
-        : `${PUBLIC_API_BASE}/providers`;
-    const response = await fetch(endpoint, {
-        method: editingProviderId ? 'PATCH' : 'POST', headers: { 'Content-Type': 'application/json' },
+    const response = await fetch(`${PUBLIC_API_BASE}/models`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
     });
     const data = await responseJson(response);
     if (!response.ok || data.status !== 'success') {
         setCustomProviderModalStatus(data.message || 'Failed to save provider.', true);
-        return;
-    }
-    closeCustomProviderModal();
-    loadModelsView();
-}
-
-async function deleteProviderRecord(recordId) {
-    const response = await fetch(`${PUBLIC_API_BASE}/providers/${encodeURIComponent(recordId)}`, { method: 'DELETE' });
-    if (response.status !== 204) {
-        const data = await responseJson(response);
-        setCustomProviderModalStatus(data.message || 'Failed to delete provider.', true);
         return;
     }
     closeCustomProviderModal();
@@ -8211,9 +8342,19 @@ function renderProviderCaptureResponseFriendly(body) {
     if (!container.children.length) providerCaptureFriendlyEmpty(container);
 }
 
-function providerCaptureLabel(providerId) {
-    const provider = providerCaptureProviders.find(item => item.id === providerId);
-    return provider ? String(provider.label || provider.id) : String(providerId || '');
+function providerCaptureLabel(providerId, modelName) {
+    // Capture targets are global Model ids. A record written before the
+    // catalog migration only carries the Provider id, so fall back to the
+    // pair when the caller knows the model too.
+    const provider = providerCaptureProviders.find(item => item.id === providerId)
+        || (modelName
+            ? providerCaptureProviders.find(
+                item => item.provider_id === providerId && item.name === modelName
+            )
+            : undefined);
+    if (provider) return String(provider.label || provider.id);
+    const model = (agentCatalog?.models || []).find(item => item.provider_id === providerId || item.id === providerId);
+    return model ? `${model.provider_label} · ${model.name}` : String(providerId || '');
 }
 
 function providerCaptureSetStatus(message, error = false) {
@@ -8331,7 +8472,15 @@ function providerCaptureRecordNode(record) {
     identity.className = 'min-w-0';
     const title = document.createElement('strong');
     title.className = 'block text-sm text-slate-800 dark:text-slate-100';
-    title.textContent = `${providerCaptureLabel(record.provider_id)} · ${String(record.model || '--')}`;
+    // The catalog label already ends with the model name; without a catalog
+    // entry the record still has to name the Provider it came from.
+    const captureModel = String(record.model || '--');
+    const captureLabel = providerCaptureLabel(record.provider_id, record.model);
+    title.textContent = !captureLabel || captureLabel === captureModel
+        ? captureModel
+        : captureLabel.endsWith(captureModel)
+            ? captureLabel
+            : `${captureLabel} · ${captureModel}`;
     const meta = document.createElement('p');
     meta.className = 'mt-1 text-xs text-slate-500 dark:text-slate-400 break-all';
     const when = record.started_at || record.captured_at;
@@ -8420,7 +8569,7 @@ function renderProviderCapture() {
         : [];
     const recordProviderLabels = nextRecords.map(record => [
         String(record.provider_id || ''),
-        providerCaptureLabel(record.provider_id),
+        providerCaptureLabel(record.provider_id, record.model),
     ]);
     const nextRecordFingerprint = JSON.stringify([nextRecords, recordProviderLabels]);
     if (nextRecordFingerprint !== providerCaptureRecordFingerprint) {
@@ -8479,7 +8628,7 @@ async function providerCaptureLoadProviders(generation = providerCaptureGenerati
     providerCaptureSetCatalogStatus(t('capture_catalog_loading'));
     let retry = false;
     try {
-        const response = await fetch(`${PUBLIC_API_BASE}/providers`, {
+        const response = await fetch(`${PUBLIC_API_BASE}/models`, {
             signal: owner.controller.signal,
         });
         const payload = await responseJson(response);
@@ -8487,7 +8636,13 @@ async function providerCaptureLoadProviders(generation = providerCaptureGenerati
             throw new Error(payload.message || 'Failed to load Providers');
         }
         const providers = (Array.isArray(payload.data) ? payload.data : [])
-            .filter(provider => provider.configured === true);
+            .filter(model => model.configured === true)
+            .map(model => ({
+                ...model,
+                id: model.id,
+                label: `${model.provider_label} · ${model.name}`,
+                base_url: '',
+            }));
         if (
             providerCaptureCatalogRequest !== owner
             || generation !== providerCaptureGeneration
@@ -9900,7 +10055,9 @@ function securityBoundaryPanel(view) {
     const mapping = view.path_mapping || null;
     const rootNote = mapping && mapping.sandbox && mapping.host
         ? `路径映射：沙箱 <code>${escapeHtml(mapping.sandbox)}</code> ↔ 宿主 <code>${escapeHtml(mapping.host)}</code>。`
-        : '';
+        : hostRoot
+            ? `宿主数据根 <code>${escapeHtml(hostRoot)}</code>。`
+            : '';
     // 网络与系统调用是否由这个框架的沙箱接管，取决于实际后端：dsh 的
     // dsh-sandbox-local 只约束文件写入。
     const networkNote = network.managed === false

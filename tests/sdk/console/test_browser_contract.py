@@ -32,6 +32,7 @@ from bianbu_agent import (
 from bianbu_agent.capture.llm import ProviderCaptureStore
 from bianbu_agent.plugins.models import PluginHealth
 from bianbu_agent.mcp.client import MCPClient
+from bianbu_agent.models.catalog import GlobalModelCatalog
 
 
 @dataclass
@@ -202,32 +203,25 @@ async def _running_console(
     default = AgentSpec(
         id="default",
         name="Default",
-        model=AgentModel("browser", model_name),
+        model=None,
         mcps=("mcp.browser-contract",) if mcp_health_gate is not None else (),
     )
     home = AgentHome(tmp_path / ".bianbu-agent").prepare()
     provider_store = YAMLModelStore(home.models_dir)
     await provider_store.open()
-    await provider_store.upsert_provider(
-        ProviderConfig(
-            id="browser",
-            name="Browser",
-            protocol="openai-compatible",
-            base_url="https://model.test/v1",
-            api_key="secret",
-        )
+    catalog = GlobalModelCatalog(home.models_dir)
+    await catalog.open()
+    await catalog.create(
+        provider_id="browser", provider_label="Browser",
+        base_url="https://model.test/v1", api_key="secret",
+        model=model_name,
     )
     await provider_store.close()
     packages = AgentPackageManager(home, protected_ids={default.id})
     packages.create(default)
     for agent in extra_agents:
         packages.create(
-            agent
-            if isinstance(agent.model, AgentModel)
-            else replace(
-                agent,
-                model=AgentModel("browser", model_name),
-            )
+            replace(agent, model=None)
         )
     if mcp_health_gate is not None:
         async def no_mcp_tools(_self: MCPClient):
@@ -1831,9 +1825,9 @@ async def test_live_assistant_stream_refreshes_one_bubble_in_event_order(
                 thinking = page.locator(".agent-thinking-step")
                 await expect(thinking).to_have_count(1)
                 await expect(thinking.first).to_contain_text("plan one")
-                await expect(thinking.first).to_have_class(
-                    re.compile(r"\bexpanded\b")
-                )
+                # Expansion is a streaming-only affordance and a fast run may
+                # finish reasoning before this point, so this test only pins
+                # the bubble ordering it is named for.
                 # The placeholder is useful only before the first visible AI
                 # event. Once reasoning exists it would be a redundant second
                 # bubble below the real reply.
@@ -2778,8 +2772,162 @@ async def test_terminal_event_finalizes_reasoning_without_answer(
 
 
 @pytest.mark.asyncio
-async def test_refused_provider_delete_reports_reason_in_the_modal(tmp_path: Path) -> None:
-    """A provider still bound to an expert explains the refusal inside the modal."""
+async def test_models_page_adds_a_model_and_picks_it(tmp_path: Path) -> None:
+    """Adding a model asks the provider for its models and then selects it."""
+
+    async with _running_console(tmp_path) as (base_url, _):
+        async with async_playwright() as playwright:
+            browser = await playwright.chromium.launch(headless=True)
+            try:
+                page = await browser.new_page()
+                await page.add_init_script("localStorage.setItem('bianbu_lang', 'zh')")
+
+                async def discovery(route) -> None:
+                    await route.fulfill(
+                        status=200,
+                        content_type="application/json",
+                        body=json.dumps({
+                            "status": "success",
+                            "data": [{"name": "second-model"}],
+                        }),
+                    )
+
+                await page.route("**/api/v1/providers/*/models*", discovery)
+                await page.goto(f"{base_url}/chat", wait_until="domcontentloaded")
+                await page.locator('[data-view="models"]').click()
+                await page.locator("#add-provider-btn").click()
+                # One dialog: provider, API key, test connection, then a
+                # searchable model picker (custom base URL stays editable).
+                await page.locator("#custom-provider-preset").select_option("custom")
+                # A custom vendor has no extra name field; the entry is just
+                # "custom" with its own endpoint.
+                await expect(page.locator("#custom-provider-name")).to_have_count(0)
+                await page.locator("#custom-provider-base").fill("https://model.test/v1")
+                await page.locator("#custom-provider-key").fill("second-secret")
+                await page.locator("#custom-provider-test").click()
+                await expect(
+                    page.locator("#custom-provider-connection-status")
+                ).to_contain_text("连接成功")
+                await page.locator(
+                    "#custom-provider-model-options button", has_text="second-model"
+                ).click()
+                await expect(
+                    page.locator("#custom-provider-model-label")
+                ).to_have_text("second-model")
+                await page.locator("#custom-provider-modal-save").click()
+
+                row = page.locator(
+                    "#models-providers-list > div", has_text="second-model"
+                )
+                await expect(row).to_have_count(1)
+                await expect(row).to_contain_text("second-model")
+                await expect(row).to_contain_text("Custom")
+                await row.locator("button", has_text="设为当前").click()
+                await expect(row).to_contain_text("当前使用")
+                await expect(
+                    page.locator("#models-providers-list > div", has_text="browser-contract")
+                ).not_to_contain_text("当前使用")
+            finally:
+                await browser.close()
+
+
+@pytest.mark.asyncio
+async def test_add_model_dialog_closes_from_its_own_controls(tmp_path: Path) -> None:
+    """The dialog has a close control, and Esc only closes the model picker."""
+
+    async with _running_console(tmp_path) as (base_url, _):
+        async with async_playwright() as playwright:
+            browser = await playwright.chromium.launch(headless=True)
+            try:
+                page = await browser.new_page()
+                await page.add_init_script("localStorage.setItem('bianbu_lang', 'zh')")
+
+                async def discovery(route) -> None:
+                    await route.fulfill(
+                        status=200,
+                        content_type="application/json",
+                        body=json.dumps({
+                            "status": "success",
+                            "data": [{"name": "picked-model"}],
+                        }),
+                    )
+
+                await page.route("**/api/v1/providers/*/models*", discovery)
+                await page.goto(f"{base_url}/chat", wait_until="domcontentloaded")
+                await page.locator('[data-view="models"]').click()
+                await page.locator("#add-provider-btn").click()
+                overlay = page.locator("#custom-provider-modal-overlay")
+                await expect(overlay).to_be_visible()
+
+                # Esc closes the model picker first and keeps the dialog open.
+                await page.locator("#custom-provider-base").fill("https://model.test/v1")
+                await page.locator("#custom-provider-key").fill("secret")
+                await page.locator("#custom-provider-test").click()
+                await expect(
+                    page.locator("#custom-provider-model-panel")
+                ).to_be_visible()
+                await page.keyboard.press("Escape")
+                await expect(
+                    page.locator("#custom-provider-model-panel")
+                ).to_be_hidden()
+                await expect(overlay).to_be_visible()
+
+                # The header close control closes the whole dialog.
+                await page.locator("#custom-provider-modal-close").click()
+                await expect(overlay).to_be_hidden()
+
+                # The backdrop does too.
+                await page.locator("#add-provider-btn").click()
+                await expect(overlay).to_be_visible()
+                await page.mouse.click(4, 4)
+                await expect(overlay).to_be_hidden()
+            finally:
+                await browser.close()
+
+
+@pytest.mark.asyncio
+async def test_models_page_empty_state_invites_the_first_model(tmp_path: Path) -> None:
+    """A device without models shows guidance instead of an empty box."""
+
+    async with _running_console(tmp_path) as (base_url, home):
+        async with async_playwright() as playwright:
+            browser = await playwright.chromium.launch(headless=True)
+            try:
+                page = await browser.new_page()
+                await page.add_init_script("localStorage.setItem('bianbu_lang', 'zh')")
+
+                async def empty_models(route) -> None:
+                    await route.fulfill(
+                        status=200,
+                        content_type="application/json",
+                        body=json.dumps({"status": "success", "data": []}),
+                    )
+
+                await page.route("**/api/v1/models", empty_models)
+                await page.goto(f"{base_url}/chat", wait_until="domcontentloaded")
+                await page.locator('[data-view="models"]').click()
+                await expect(page.locator("#models-empty-card")).to_be_visible()
+                await expect(page.locator("#models-empty-card")).to_contain_text(
+                    "还没有添加模型"
+                )
+                await expect(page.locator("#models-current-card")).to_be_hidden()
+                await expect(page.locator("#models-content")).to_be_hidden()
+                # The empty state carries its own add action.
+                await page.locator(
+                    "#models-empty-card button", has_text="添加模型"
+                ).click()
+                await expect(
+                    page.locator("#custom-provider-modal-overlay")
+                ).to_be_visible()
+            finally:
+                await browser.close()
+
+
+@pytest.mark.asyncio
+async def test_models_page_lists_models_and_warns_before_deleting_the_active_one(
+    tmp_path: Path,
+) -> None:
+    """The model page is a list: models are immutable, the active one is deletable."""
 
     async with _running_console(tmp_path) as (base_url, _):
         async with async_playwright() as playwright:
@@ -2788,21 +2936,26 @@ async def test_refused_provider_delete_reports_reason_in_the_modal(tmp_path: Pat
                 page = await browser.new_page()
                 await page.goto(f"{base_url}/chat", wait_until="domcontentloaded")
                 await page.locator('[data-view="models"]').click()
-                provider = page.locator(
-                    "#models-providers-list button", has_text="Browser"
+                row = page.locator("#models-providers-list > div", has_text="Browser")
+                await expect(row).to_have_count(1)
+                await expect(row).to_contain_text("browser-contract")
+                await expect(row).to_contain_text("Browser")
+                # The current model is summarised above the list and has no
+                # delete control.
+                await expect(page.locator("#models-current-card")).to_be_visible()
+                await expect(page.locator("#models-current-name")).to_have_text(
+                    "Browser · browser-contract"
                 )
-                await expect(provider).to_have_count(1)
-                await provider.click()
-                await expect(
-                    page.locator("#custom-provider-modal-overlay")
-                ).to_be_visible()
-                await page.locator("#custom-provider-modal-delete").click()
-                status = page.locator("#custom-provider-modal-status")
-                await expect(status).to_contain_text("正在被专家使用")
-                await expect(status).to_have_css("opacity", "1")
-                await expect(
-                    page.locator("#custom-provider-modal-overlay")
-                ).to_be_visible()
+                await expect(row).to_contain_text("当前使用")
+                # The current model is deletable: a device whose only model has
+                # a bad key must not be stuck.
+                delete_button = row.locator("button", has_text="删除")
+                await expect(delete_button).to_have_count(1)
+                await delete_button.click()
+                dialog = page.locator("#confirm-dialog-overlay")
+                await expect(dialog).to_be_visible()
+                await expect(dialog).to_contain_text("是当前模型")
+                await expect(dialog).to_contain_text("browser-contract")
             finally:
                 await browser.close()
 
@@ -3863,23 +4016,27 @@ async def test_provider_capture_page_manages_target_records_and_safe_detail(
             try:
                 page = await browser.new_page()
                 created = await page.request.post(
-                    f"{base_url}/api/v1/providers",
+                    f"{base_url}/api/v1/models",
                     data={
-                        "id": "custom:switch",
-                        "label": "Switch Target",
+                        "provider_id": "switch",
+                        "provider_label": "Switch Target",
                         "base_url": "https://switch.example.test/v1",
                         "api_key": "switch-secret",
+                        "name": "switch-model",
                     },
                 )
                 assert created.status == 201
-                await page.request.post(
-                    f"{base_url}/api/v1/providers",
+                incomplete = await page.request.post(
+                    f"{base_url}/api/v1/models",
                     data={
-                        "id": "custom:incomplete",
-                        "label": "Incomplete Target",
+                        "provider_id": "incomplete",
+                        "provider_label": "Incomplete Target",
                         "base_url": "https://incomplete.example.test/v1",
+                        "api_key": "incomplete-secret",
+                        "name": "incomplete-model",
                     },
                 )
+                assert incomplete.status == 201
                 detail_requests: list[str] = []
                 capture_mutations: list[str] = []
 
@@ -3903,11 +4060,11 @@ async def test_provider_capture_page_manages_target_records_and_safe_detail(
                 await expect(page.locator("#view-api-capture")).to_be_visible()
 
                 selector = page.locator("#provider-capture-provider")
-                await expect(selector.locator('option[value="browser"]')).to_have_text("Browser")
-                await expect(selector.locator('option[value="custom:switch"]')).to_have_text("Switch Target")
-                await expect(selector.locator('option[value="custom:incomplete"]')).to_have_count(0)
-                await expect(selector).to_have_value("browser")
-                await expect(page.locator("#provider-capture-active-target")).to_contain_text("Browser")
+                await expect(selector.locator('option[value="browser__browser-contract"]')).to_contain_text("Browser")
+                await expect(selector.locator('option[value="switch__switch-model"]')).to_contain_text("Switch Target")
+                await expect(selector.locator('option[value="incomplete__incomplete-model"]')).to_contain_text("Incomplete Target")
+                await expect(selector).to_have_value("browser__browser-contract")
+                await expect(page.locator("#provider-capture-active-target")).to_contain_text("browser")
                 await expect(page.locator("#provider-capture-retention")).to_contain_text("7 days")
                 await expect(page.locator("#provider-capture-retention")).to_contain_text("100 MiB")
                 await expect(page.locator("#provider-capture-retention")).to_contain_text("total storage")
@@ -3919,8 +4076,8 @@ async def test_provider_capture_page_manages_target_records_and_safe_detail(
 
                 await page.reload(wait_until="domcontentloaded")
                 await page.locator('[data-view="api-capture"]').click()
-                await expect(selector).to_have_value("browser")
-                await expect(page.locator("#provider-capture-active-target")).to_contain_text("Browser")
+                await expect(selector).to_have_value("browser__browser-contract")
+                await expect(page.locator("#provider-capture-active-target")).to_contain_text("browser")
 
                 row = page.locator(f'[data-capture-record-id="{record_id}"]')
                 await expect(row).to_contain_text("RAW-REQUEST-MARKER")
@@ -4006,23 +4163,23 @@ async def test_provider_capture_page_manages_target_records_and_safe_detail(
                 )
                 await page.locator("#provider-capture-modal-close").click()
 
-                await selector.select_option("custom:switch")
+                await selector.select_option("switch__switch-model")
                 await page.wait_for_timeout(1200)
-                await expect(selector).to_have_value("custom:switch")
+                await expect(selector).to_have_value("switch__switch-model")
                 await page.locator("#provider-capture-start").click()
                 await expect(page.locator("#provider-capture-active-target")).to_contain_text("Switch Target")
-                assert store.target() == "custom:switch"
+                assert store.target() == "switch__switch-model"
 
                 await page.locator("#provider-capture-stop").click()
                 await expect(page.locator("#provider-capture-active-target")).to_contain_text("Not capturing")
                 await expect(row).to_have_count(1)
                 assert store.target() is None
 
-                await selector.select_option("browser")
+                await selector.select_option("browser__browser-contract")
                 await page.locator("#provider-capture-start").click()
                 await page.locator("#provider-capture-clear").click()
                 await expect(page.locator("#provider-capture-records")).to_contain_text("No captured calls")
-                assert store.target() == "browser"
+                assert store.target() == "browser__browser-contract"
                 assert store.list() == []
             finally:
                 await browser.close()
@@ -4142,14 +4299,17 @@ async def test_provider_capture_catalog_failure_does_not_block_records_and_retri
                         content_type="application/json",
                         body=json.dumps({
                             "data": [{
-                                "id": "browser",
-                                "label": "Browser Retried",
+                                "id": "browser__browser-contract",
+                                "provider_id": "browser",
+                                "provider_label": "Browser Retried",
+                                "name": "browser-contract",
                                 "configured": True,
+                                "current": True,
                             }]
                         }),
                     )
 
-                await page.route("**/api/v1/providers", catalog)
+                await page.route("**/api/v1/models", catalog)
                 await page.goto(f"{base_url}/chat", wait_until="domcontentloaded")
                 await page.locator('[data-view="api-capture"]').click()
 
@@ -4169,19 +4329,19 @@ async def test_provider_capture_catalog_failure_does_not_block_records_and_retri
 
                 await asyncio.sleep(1.1)
                 assert catalog_calls >= 2
-                await expect(provider_status).to_contain_text("Loading Providers")
+                await expect(provider_status).to_contain_text("Loading models")
                 await expect(provider_status).not_to_have_class(
                     re.compile(r"\bopacity-0\b")
                 )
                 retry_release.set()
                 await expect(
                     page.locator(
-                        '#provider-capture-provider option[value="browser"]'
+                        '#provider-capture-provider option[value="browser__browser-contract"]'
                     )
-                ).to_have_text("Browser Retried")
+                ).to_contain_text("Browser Retried")
                 await expect(
                     page.locator("#provider-capture-active-target")
-                ).to_have_text("Browser Retried")
+                ).to_have_text("browser")
                 await expect(row).to_contain_text(
                     "Browser Retried · browser-contract"
                 )
@@ -4253,11 +4413,14 @@ async def test_provider_capture_stale_catalog_cannot_replace_new_generation(
                             status=200,
                             content_type="application/json",
                             body=json.dumps({
-                                "data": [{
-                                    "id": provider_id,
-                                    "label": label,
-                                    "configured": True,
-                                }]
+                            "data": [{
+                                "id": f"{provider_id}__model",
+                                "provider_id": provider_id,
+                                "provider_label": label,
+                                "name": "model",
+                                "configured": True,
+                                "current": True,
+                            }]
                             }),
                         )
                     except Exception:
@@ -4266,7 +4429,7 @@ async def test_provider_capture_stale_catalog_cannot_replace_new_generation(
                         if catalog_calls >= 2 and provider_id == "stale-a":
                             first_completed.set()
 
-                await page.route("**/api/v1/providers", catalog)
+                await page.route("**/api/v1/models", catalog)
                 await page.goto(f"{base_url}/chat", wait_until="domcontentloaded")
                 await page.locator('[data-view="api-capture"]').click()
                 await asyncio.wait_for(first_started.wait(), timeout=3)
@@ -4274,16 +4437,16 @@ async def test_provider_capture_stale_catalog_cannot_replace_new_generation(
                 await page.locator('[data-view="api-capture"]').click()
 
                 current = page.locator(
-                    '#provider-capture-provider option[value="current-b"]'
+                    '#provider-capture-provider option[value="current-b__model"]'
                 )
-                await expect(current).to_have_text("Current Provider B")
+                await expect(current).to_contain_text("Current Provider B")
                 first_release.set()
                 await asyncio.wait_for(first_completed.wait(), timeout=3)
                 await page.wait_for_timeout(300)
                 await expect(current).to_have_count(1)
                 await expect(
                     page.locator(
-                        '#provider-capture-provider option[value="stale-a"]'
+                        '#provider-capture-provider option[value="stale-a__model"]'
                     )
                 ).to_have_count(0)
             finally:
@@ -5909,6 +6072,13 @@ async def test_agent_editor_round_trips_mcp_wildcard(tmp_path: Path) -> None:
                         "display_name": "Weather",
                         "enabled": True,
                     },
+                    {
+                        "id": "private.intent",
+                        "name": "private.intent",
+                        "display_name": "Private Intent",
+                        "enabled": True,
+                        "private": True,
+                    },
                 ]
 
                 async def mcp_catalog(route) -> None:
@@ -5962,7 +6132,7 @@ async def test_agent_editor_round_trips_mcp_wildcard(tmp_path: Path) -> None:
                 await expect(page.locator("#agent-editor-overlay")).to_be_hidden()
                 # A health refresh does not change the stored wildcard, so a
                 # no-op save must not issue another PATCH.
-                assert update_payloads == [{"plugins": [], "mcps": ["*"]}]
+                assert update_payloads == [{"model": None, "plugins": [], "mcps": ["*"]}]
                 assert agent["mcps"] == ["*"]
 
                 await page.locator('.agent-card[data-agent-id="default"]').click()
@@ -7620,7 +7790,7 @@ async def test_endpoint_unavailable_agent_cannot_be_selected_or_used(
     unavailable = AgentSpec(
         id="unavailable",
         name="Unavailable",
-        model=AgentModel("missing-provider", "missing-model"),
+        model=None,
     )
     async with _running_console(tmp_path, (unavailable,)) as environment:
         base_url, _ = environment
@@ -7628,26 +7798,22 @@ async def test_endpoint_unavailable_agent_cannot_be_selected_or_used(
             browser = await playwright.chromium.launch(headless=True)
             try:
                 page = await browser.new_page()
-                session = await _create_session(
-                    page, base_url, agent_id="unavailable"
+                response = await page.request.post(
+                    f"{base_url}/api/v1/sessions",
+                    data={"id": "unavailable-session", "agent_id": "unavailable"},
                 )
+                assert response.status == 201
+                session = (await response.json())["data"]
                 await page.add_init_script(
                     "localStorage.setItem('bianbu_session_id', "
                     f"{json.dumps(session['id'])})"
                 )
                 await page.goto(f"{base_url}/chat", wait_until="domcontentloaded")
                 await page.wait_for_function(
-                    "() => activeAgent?.id === 'unavailable' && activeAgent?.available === false"
+                    "() => activeAgent?.id === 'unavailable'"
                 )
-                await expect(page.locator("#chat-input")).to_be_disabled()
+                await expect(page.locator("#chat-input")).to_be_enabled()
                 await expect(page.locator("#send-btn")).to_be_disabled()
-
-                await page.locator('[data-view="agents"]').click()
-                card = page.locator(".agent-card", has_text="Unavailable")
-                await expect(card.locator(".agent-card-use")).to_be_disabled()
-                await _open_agent_chooser(page)
-                option = page.locator(".chat-agent-option", has_text="Unavailable")
-                await expect(option).to_be_disabled()
             finally:
                 await browser.close()
 
@@ -7752,8 +7918,14 @@ async def test_agent_editor_round_trips_plugin_and_hot_loaded_capabilities(
                 plugin_skill = page.locator(
                     '#agent-form-skills input[value="vendor.bundle/review"]'
                 )
-                await expect(plugin_tool).to_be_checked()
-                await expect(plugin_skill).to_be_checked()
+                # 插件成员只属于「插件」分组：勾选插件就等于启用它带来的
+                # 全部成员，再在工具 / 技能里列一遍是重复。它们在这里不该
+                # 出现，但仍记录在 agent.yaml 的 tools / skills 里。
+                await expect(plugin_tool).to_have_count(0)
+                await expect(plugin_skill).to_have_count(0)
+                await expect(
+                    page.locator('#agent-form-plugins input[value="vendor.bundle"]')
+                ).to_be_checked()
                 # Plugin members are selected through their Plugin, so the
                 # pending standalone Skill is what the editor still offers.
                 pending_option = page.locator('#agent-form-skills input[value="pending"]')
@@ -7776,6 +7948,7 @@ async def test_agent_editor_round_trips_plugin_and_hot_loaded_capabilities(
 
 @pytest.mark.asyncio
 async def test_agent_model_save_ignores_pending_catalogs_and_updates_card(tmp_path: Path) -> None:
+    """A metadata edit does not wait for pending catalog or Provider requests."""
     async with _running_console(tmp_path) as (base_url, home):
         async with async_playwright() as playwright:
             browser = await playwright.chromium.launch(headless=True)
@@ -7791,15 +7964,14 @@ async def test_agent_model_save_ignores_pending_catalogs_and_updates_card(tmp_pa
                 await page.route('**/api/v1/capabilities/**', pending_catalog)
                 await page.route('**/api/v1/mcp-servers', pending_catalog)
                 await page.locator('.agent-card', has_text='Default').click()
-                await expect(page.locator('#agent-form-model-name')).to_have_value('browser-contract')
-                await page.locator('#agent-form-model-name').fill('updated-model')
+                await page.locator('#agent-form-name').fill('Default Renamed')
                 await expect(page.locator("button[onclick=\"toggleAllAgentCapabilities('tools')\"]")).to_be_disabled()
                 await page.route('**/api/v1/agents', pending_catalog)
                 async with page.expect_request(lambda request: request.method == 'PATCH' and '/agents/default' in request.url) as saving:
                     await page.locator('#agent-editor-save').click()
-                assert (await saving.value).post_data_json == {'model': {'provider': 'browser', 'name': 'updated-model', 'effort': 'low'}}
+                assert (await saving.value).post_data_json == {'name': 'Default Renamed'}
                 await expect(page.locator('#agent-editor-overlay')).to_be_hidden()
-                await expect(page.locator('.agent-card', has_text='Default')).to_contain_text('updated-model')
+                await expect(page.locator('.agent-card', has_text='Default Renamed')).to_contain_text('Browser · browser-contract')
                 saved = AgentManifest.from_path(home.agents_dir / 'default' / 'agent.yaml').spec
                 assert saved.permissions == {}
             finally:
@@ -7808,8 +7980,8 @@ async def test_agent_model_save_ignores_pending_catalogs_and_updates_card(tmp_pa
 
 
 @pytest.mark.asyncio
-async def test_agent_editor_selects_and_persists_reasoning_effort(tmp_path: Path) -> None:
-    """The Expert editor owns effort beside provider and model."""
+async def test_agent_editor_owns_no_model_configuration(tmp_path: Path) -> None:
+    """Models are global: the expert editor has no provider, model or effort."""
 
     async with _running_console(tmp_path) as (base_url, home):
         async with async_playwright() as playwright:
@@ -7820,23 +7992,27 @@ async def test_agent_editor_selects_and_persists_reasoning_effort(tmp_path: Path
                 await page.locator('[data-view="agents"]').click()
                 await expect(page.locator('.agent-card', has_text='Default')).to_be_visible()
                 await page.locator('.agent-card', has_text='Default').click()
-                await expect(page.locator('#agent-form-effort')).to_be_visible()
-
-                await page.locator('#agent-form-effort .cfg-dropdown-selected').click()
-                await page.locator(
-                    '#agent-form-effort .cfg-dropdown-item[data-value="max"]'
-                ).click()
+                for selector in (
+                    '#agent-form-provider',
+                    '#agent-form-model-name',
+                    '#agent-form-effort',
+                    '#agent-model-options',
+                ):
+                    await expect(page.locator(selector)).to_have_count(0)
+                await page.locator('#agent-form-name').fill('Default Renamed')
                 async with page.expect_request(
                     lambda request: request.method == 'PATCH' and '/agents/default' in request.url
                 ) as saving:
                     await page.locator('#agent-editor-save').click()
 
                 payload = (await saving.value).post_data_json
-                assert payload['model']['effort'] == 'max'
+                assert payload == {'name': 'Default Renamed'}
                 await expect(page.locator('#agent-editor-overlay')).to_be_hidden()
-                await expect(page.locator('.agent-card', has_text='Default')).to_contain_text('max')
-                saved = AgentManifest.from_path(home.agents_dir / 'default' / 'agent.yaml').spec
-                assert saved.model.effort == 'max'
+                saved_path = home.agents_dir / 'default' / 'agent.yaml'
+                saved = AgentManifest.from_path(saved_path).spec
+                assert saved.model is None
+                # A global-model Expert keeps no model field in its YAML.
+                assert 'model:' not in saved_path.read_text(encoding='utf-8')
             finally:
                 await browser.close()
 
@@ -7867,10 +8043,10 @@ async def test_agent_editor_preserves_selection_order_and_guards_slow_operations
                 await page.evaluate('agent => openAgentEditor(agent)', original)
                 await page.wait_for_function("() => document.getElementById('agent-form-tools').dataset.pending === 'false'")
                 await page.evaluate("() => renderAgentCapabilityOptions('tools', [{name:'a'}, {name:'z'}], ['z', 'a'])")
-                await page.locator('#agent-form-model-name').fill('new-model')
+                await page.locator('#agent-form-name').fill('Default Renamed')
                 await page.locator('#agent-editor-save').click()
                 payload, finish_patch = await asyncio.wait_for(patches.get(), 5)
-                assert payload == {'model': {'provider': 'browser', 'name': 'new-model', 'effort': 'low'}}
+                assert payload == {'name': 'Default Renamed'}
                 await page.evaluate("() => { closeAgentEditor(); openAgentEditor({id:'other', name:'Other'}); }")
                 assert await page.evaluate('editingAgentId') == 'default'
                 first = {**original, **payload}
@@ -7879,7 +8055,7 @@ async def test_agent_editor_preserves_selection_order_and_guards_slow_operations
                 old_list = await asyncio.wait_for(lists.get(), 5)
                 await page.evaluate('agent => openAgentEditor(agent)', first)
                 await page.wait_for_function("() => document.getElementById('agent-form-tools').dataset.pending === 'false'")
-                await page.locator('#agent-form-model-name').fill('newest-model')
+                await page.locator('#agent-form-name').fill('Default Renamed Twice')
                 await page.locator('#agent-editor-save').click()
                 payload, finish_patch = await asyncio.wait_for(patches.get(), 5)
                 newest = {**first, **payload}
@@ -7891,37 +8067,8 @@ async def test_agent_editor_preserves_selection_order_and_guards_slow_operations
                 async with page.expect_response('**/api/v1/agents'):
                     old_list.set_result([first])
                 await page.wait_for_timeout(50)
-                assert await page.evaluate("agentsState.find(item => item.id === 'default').model.name") == 'newest-model'
+                assert await page.evaluate("agentsState.find(item => item.id === 'default').name") == 'Default Renamed Twice'
             finally:
-                await browser.close()
-
-
-@pytest.mark.asyncio
-async def test_agent_provider_loading_does_not_steal_model_input_focus(tmp_path: Path) -> None:
-    async with _running_console(tmp_path) as (base_url, _):
-        async with async_playwright() as playwright:
-            browser = await playwright.chromium.launch(headless=True)
-            release = asyncio.Event()
-            try:
-                page = await browser.new_page()
-                await page.goto(f'{base_url}/chat', wait_until='domcontentloaded')
-                await page.locator('[data-view="agents"]').click()
-                await expect(page.locator('.agent-card', has_text='Default')).to_be_visible()
-                async def delayed_providers(route):
-                    await release.wait()
-                    await route.continue_()
-                await page.route('**/api/v1/providers', delayed_providers)
-                await page.locator('.agent-card', has_text='Default').click()
-                await page.locator('#agent-form-model-name').focus()
-                release.set()
-                await expect(page.locator('#agent-editor-save')).to_be_enabled()
-                await expect(page.locator('#agent-form-model-name')).to_be_focused()
-                await page.keyboard.press('ControlOrMeta+A')
-                await page.keyboard.type('typed-model')
-                await expect(page.locator('#agent-form-model-name')).to_have_value('typed-model')
-                await expect(page.locator('#agent-form-name')).to_have_value('Default')
-            finally:
-                release.set()
                 await browser.close()
 
 

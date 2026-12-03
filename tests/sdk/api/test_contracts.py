@@ -296,8 +296,8 @@ async def test_public_and_admin_placeholders_validate_real_json_bodies() -> None
             json={"runtime": {"agent_max_steps": 51}},
         )
         invalid_admin = await client.post(
-            "/api/v1/providers",
-            json={"id": "provider-1", "unexpected": True},
+            "/api/v1/models",
+            json={"provider_id": "provider-1", "unexpected": True},
         )
 
     for response in (invalid_prompt, invalid_settings, invalid_admin):

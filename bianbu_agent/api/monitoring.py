@@ -52,9 +52,7 @@ async def agent_top(request: Request) -> AgentTopEnvelope:
     agents = await runtime.agents.list()
     sessions = await runtime.sessions.list()
     runs = await runtime.runs.list()
-    providers = {
-        item.id: item for item in await runtime.model_configs.list_providers()
-    }
+    has_current_model = await runtime.model_configs.current_model() is not None
     sessions_by_id = {item.id: item for item in sessions}
     session_counts = Counter(item.agent_id for item in sessions)
     run_counts: Counter[str] = Counter()
@@ -81,7 +79,7 @@ async def agent_top(request: Request) -> AgentTopEnvelope:
 
     agent_rows = []
     for agent in agents:
-        available = bool(_availability(agent, providers)["available"])
+        available = bool(_availability(agent)["available"]) and has_current_model
         agent_statuses = [
             statuses[run.request_id]
             for run in runs

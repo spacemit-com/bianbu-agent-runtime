@@ -14,14 +14,12 @@ import pytest
 
 from bianbu_agent.hooks import HookLoadContext
 from tests.builtin_hook_support import ScriptUnitLoader
+from tests.expert_resource_paths import starter_plugin
 from bianbu_agent.plugins import RunContext
 from bianbu_agent.runs.manager import _prepare_prompt
 
 
-HOOK_ROOT = (
-    Path(__file__).resolve().parents[3]
-    / "resources/plugins/bianbu.bibit.intent/hooks/bibit-intent.before_run"
-)
+HOOK_ROOT = starter_plugin("bianbu.bibit.intent") / "hooks/bibit-intent.before_run"
 
 
 def _serve(handler):

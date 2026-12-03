@@ -11,6 +11,7 @@ from pathlib import Path
 import sys
 
 from bianbu_agent.plugins import ContextPatch, HookContribution, HookPoint
+from tests.expert_resource_paths import starter_plugin
 
 
 def adapt(handler, *, plugin_id='bianbu.security', hook_id='security.before_tool', context=None, priority=100):
@@ -37,7 +38,7 @@ class ScriptUnitLoader:
         script = plugin_root / 'scripts' / (root.name.split('.')[-1] + '.py')
         # Copied test fixtures can keep only the Hook configuration.
         if not script.exists():
-            script = Path(__file__).resolve().parents[1] / 'resources/plugins' / context.owner_plugin_id / 'scripts' / script.name
+            script = starter_plugin(context.owner_plugin_id) / 'scripts' / script.name
         name = 'builtin_script_test_' + context.owner_plugin_id.replace('.', '_') + '_' + script.stem
         spec = importlib.util.spec_from_file_location(name, script)
         module = importlib.util.module_from_spec(spec)

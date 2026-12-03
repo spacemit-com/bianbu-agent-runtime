@@ -17,10 +17,9 @@ from __future__ import annotations
 from pathlib import Path
 
 from bianbu_agent.skills.loader import DirectorySkillLoader
+from tests.expert_resource_paths import STARTER_SKILLS
 
-SKILL_ROOT = (
-    Path(__file__).resolve().parents[3] / "resources" / "skills" / "cli-anything-libreoffice"
-)
+SKILL_ROOT = STARTER_SKILLS / "cli-anything-libreoffice"
 
 
 def _instructions() -> str:

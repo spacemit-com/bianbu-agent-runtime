@@ -32,9 +32,6 @@ agent:
     回答应准确、简洁，并与用户使用的语言保持一致。不能确认端侧状态或工具结果时，
 
     明确说明限制，不虚构执行成功、模型路由结果或设备数据。'
-  model:
-    provider: custom:bibit
-    name: deepseek-flash
   tools:
   - 'browser_back'
   - 'browser_click'
@@ -70,23 +67,11 @@ agent:
   - 'web_extract'
   - 'web_search'
   - 'write_file'
+  # 同目录下 skills/ 与 plugins/ 是专家私有能力，由 Runtime 自动锁定启用，
+  # 不再在 agent.yaml 里逐项抄写。using-apm 是全机共享的 preset 技能，
+  # 这里显式引用，便于没有 agent 私有目录的设备也能拿到它。
   skills:
-  - 'appcli-router'
-  - 'cli-anything-libreoffice'
-  - 'drawio'
-  - 'expert-creator'
-  - 'frontend-design'
-  - 'k3-dependency-doctor'
-  - 'k3-smart-office'
-  - 'riscv-software-delivery'
-  - 'using-apm'
-  # 这四个 MCP 服务器属于下面的插件：插件一被选中，它名下的 MCP、Skill 和 Hook
-  # 就一起进会话，再逐个点名只是把同一件事写两遍。本设备装到的其它 MCP 服务器
-  # 仍然要点名，`mcps: []` 只表示"没有额外要加的服务器"。
+    - using-apm
   mcps: []
-  plugins:
-  - 'bianbu.bibit.intent'
-  - 'bianbu.memory'
-  - 'bianbu.security'
   metadata:
     avatar: 🤖

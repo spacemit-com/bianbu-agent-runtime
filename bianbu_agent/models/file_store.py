@@ -19,6 +19,7 @@ from bianbu_agent._internal.json_records import (
     validate_record_id,
 )
 from bianbu_agent.errors import (
+    ActiveModelInUseError,
     ModelRecordIntegrityError,
     ModelRecordRollbackError,
     ModelResolutionError,
@@ -318,6 +319,13 @@ class _SecureModelRecordDirectory:
         result: dict[str, Path] = {}
         for provider_dir in self.root.iterdir():
             if provider_dir.name.startswith("."):
+                continue
+            # The current global Model catalog stores index.yaml and entries/
+            # at this level. Legacy Provider records live under per-provider
+            # directories; a top-level index or entries tree is not one of them.
+            if provider_dir.name in {"index.yaml", "entries", "entries.example"}:
+                continue
+            if provider_dir.name.endswith((".example.yaml", ".example.yml")):
                 continue
             entry = provider_dir.stat(follow_symlinks=False)
             if stat.S_ISLNK(entry.st_mode) or not stat.S_ISDIR(entry.st_mode):
@@ -990,9 +998,57 @@ class YAMLModelStore:
                 self._recover_consistent_state_locked()
                 self._validate_plain_model_identity(config)
                 self._provider_for_reference_locked(config.provider)
-                self._records.create(config.id, _encode(config))
+                current = not any(
+                    self._is_plain_model_resource(item)
+                    and item.parameters.get("global_model_current") is True
+                    for item in self._configs_locked()
+                )
+                recorded = (
+                    replace(config, parameters={
+                        **dict(config.parameters),
+                        "global_model_current": current,
+                    })
+                    if current else config
+                )
+                self._records.create(recorded.id, _encode(recorded))
         await self._publish_capability_change()
-        return config
+        return recorded
+
+    async def activate_model_resource(self, model_id: str) -> ModelConfig:
+        """Make one enabled Model the only current global chat model."""
+
+        selected_id = validate_record_id(model_id)
+        activated: ModelConfig | None = None
+        async with self._records.lock:
+            with self._transaction_lock.exclusive():
+                self._recover_consistent_state_locked()
+                selected = self._plain_model_resource_locked(selected_id)
+                for item in self._configs_locked():
+                    if not self._is_plain_model_resource(item):
+                        continue
+                    parameters = dict(item.parameters)
+                    parameters["global_model_current"] = item.id == selected.id
+                    recorded = replace(item, parameters=parameters)
+                    if recorded != item:
+                        self._records.replace(recorded.id, _encode(recorded))
+                    if item.id == selected.id:
+                        activated = recorded
+        assert activated is not None
+        await self._publish_capability_change()
+        return activated
+
+    async def current_model(self) -> ModelConfig | None:
+        """Return the current global model, if one is configured."""
+
+        return next(
+            (
+                item for item in await self.list()
+                if self._is_plain_model_resource(item)
+                and item.parameters.get("global_model_current") is True
+                and item.parameters.get("global_model_enabled", True) is True
+            ),
+            None,
+        )
 
     async def patch_model_resource(
         self,
@@ -1049,6 +1105,10 @@ class YAMLModelStore:
             with self._transaction_lock.exclusive():
                 self._recover_consistent_state_locked()
                 current = self._plain_model_resource_locked(selected_id)
+                if current.parameters.get("global_model_current") is True:
+                    raise ActiveModelInUseError(
+                        "当前模型不能删除。请先选择另一个模型，再删除它。"
+                    )
                 references = self._model_bindings_locked(current.id)
                 if references:
                     raise ModelRecordIntegrityError(
@@ -1056,6 +1116,23 @@ class YAMLModelStore:
                         f"{current.id}, {references[0]}"
                     )
                 deleted = self._records.delete(current.id)
+                if deleted and current.parameters.get("global_model_current") is not True:
+                    remaining = [
+                        item for item in self._configs_locked()
+                        if self._is_plain_model_resource(item)
+                    ]
+                    if remaining and not any(
+                        item.parameters.get("global_model_current") is True
+                        for item in remaining
+                    ):
+                        replacement = sorted(remaining, key=lambda item: item.id)[0]
+                        self._records.replace(
+                            replacement.id,
+                            _encode(replace(replacement, parameters={
+                                **dict(replacement.parameters),
+                                "global_model_current": True,
+                            })),
+                        )
         if deleted:
             await self._publish_capability_change()
         return deleted

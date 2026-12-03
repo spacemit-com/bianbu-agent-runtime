@@ -18,7 +18,8 @@ from bianbu_agent.models.file_store import (
 )
 from bianbu_agent.models._record_lock import ModelRecordFileLock
 from bianbu_agent.models import OpenAICompatibleModel
-from bianbu_agent.models.context_profiles import cached_profile
+from bianbu_agent.models.catalog import GlobalModelCatalog
+from bianbu_agent.models.context_profiles import cached_profile, stored_profile
 from bianbu_agent.models.providers import (
     normalize_provider_configuration,
     resolve_request_timeout,
@@ -33,6 +34,8 @@ class YAMLModelResolver:
     """Synchronously resolve atomically-written provider/model YAML records."""
 
     def __init__(self, root: Path) -> None:
+        self._root = Path(root).expanduser()
+        GlobalModelCatalog(self._root).ensure_open()
         self._records = _LayeredModelRecordDirectory(root)
         self._transaction_lock = ModelRecordFileLock(self._records.root)
         self._transaction_journal = _LayeredModelPairJournal(
@@ -48,8 +51,42 @@ class YAMLModelResolver:
             raise TypeError("selected must be an AgentModel")
         with self._transaction_lock.exclusive():
             self._transaction_journal.recover(self._records)
+            global_entry = GlobalModelCatalog(self._root).lookup(
+                selected.provider, selected.name
+            )
+            if global_entry is not None and global_entry.configured:
+                return OpenAICompatibleModel(
+                    model=global_entry.model,
+                    api_key=global_entry.api_key,
+                    base_url=global_entry.base_url,
+                    reasoning_effort=selected.effort,
+                    thinking_format=_thinking_format(
+                        global_entry.provider_id, global_entry.base_url
+                    ),
+                    provider_id=global_entry.provider_id,
+                    request_timeout_seconds=resolve_request_timeout(
+                        global_entry.base_url, None
+                    ),
+                    profile=stored_profile(
+                        global_entry.observed_model_profiles, global_entry.model
+                    ),
+                )
             credential_id = _provider_record_id(selected.provider)
             payload = self._records.read(credential_id)
+            if payload is None:
+                catalog = GlobalModelCatalog(self._root)
+                entry = catalog.lookup(selected.provider, selected.name)
+                if entry is not None and entry.configured:
+                    return OpenAICompatibleModel(
+                        model=entry.model,
+                        api_key=entry.api_key,
+                        base_url=entry.base_url,
+                        reasoning_effort=selected.effort,
+                        thinking_format=_thinking_format(entry.provider_id, entry.base_url),
+                        provider_id=entry.provider_id,
+                        request_timeout_seconds=resolve_request_timeout(entry.base_url, None),
+                        profile=stored_profile(entry.observed_model_profiles, entry.model),
+                    )
             if payload is None:
                 raise ModelResolutionError(
                     f"Provider credential record missing: {credential_id}"
@@ -87,6 +124,21 @@ class YAMLModelResolver:
                 profile=cached_profile(credential.parameters.get("observed_model_profiles"),
                                        base_url, selected.name),
             )
+
+    def resolve_current_model(self) -> OpenAICompatibleModel:
+        """Resolve the one entry selected by ``models/index.yaml``."""
+
+        entry = GlobalModelCatalog(self._root).resolve_current()
+        return OpenAICompatibleModel(
+            model=entry.model,
+            api_key=entry.api_key,
+            base_url=entry.base_url,
+            reasoning_effort="low",
+            thinking_format=_thinking_format(entry.provider_id, entry.base_url),
+            provider_id=entry.provider_id,
+            request_timeout_seconds=resolve_request_timeout(entry.base_url, None),
+            profile=stored_profile(entry.observed_model_profiles, entry.model),
+        )
 
     def resolve_capability(
         self, name: str, *, required: bool = False

@@ -56,4 +56,24 @@ def cached_profile(cache: object, base_url: str, model: str, *, now: float | Non
         return {}
     models = cache.get("models")
     profile = models.get(model) if isinstance(models, Mapping) else None
-    return {**profile, "context_expires_at": observed + CACHE_MAX_AGE_SECONDS} if isinstance(profile, Mapping) else {}
+    if not isinstance(profile, Mapping):
+        return {}
+    return {**profile, "context_expires_at": observed + CACHE_MAX_AGE_SECONDS}
+
+
+def stored_profile(cache: object, model: str, *, now: float | None = None) -> dict[str, object]:
+    """Read one model's stored profile from a per-model catalog field."""
+
+    if not isinstance(cache, Mapping):
+        return {}
+    models = cache.get("models")
+    profile = models.get(model) if isinstance(models, Mapping) else None
+    if not isinstance(profile, Mapping):
+        return {}
+    observed = cache.get("observed_at")
+    if not isinstance(observed, (int, float)):
+        return dict(profile)
+    expires = observed + CACHE_MAX_AGE_SECONDS
+    if (time.time() if now is None else now) > expires:
+        return {}
+    return {**profile, "context_expires_at": expires}

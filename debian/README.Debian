@@ -8,17 +8,14 @@ A clean checkout can be built directly with:
 
     dpkg-buildpackage -us -uc -b
 
-The package no longer builds or ships a signed Security Runtime manifest.
+The package does not build or ship a signed Security Runtime manifest.
 Runtime capabilities and tool policies are registered directly with
 `securityd` from the Agent declarations.
 
 The package contains its locked Python dependencies under
-`/usr/lib/bianbu-agent-runtime`. The packaged profile includes a preconfigured
-built-in Bibit Provider and a starter Agent template for this internal deployment. The
-Provider is published as the Custom Provider `custom:bibit` (shown as "Bibit Built-in") so the
-Models page never offers it as a vendor template the user is expected to fill in. The DEB
-and every installed copy contain that API credential, so distribute the package only to
-trusted recipients and rotate the key if the package leaves that boundary.
+`/usr/lib/bianbu-agent-runtime/venv`. It ships the tracked resource tree from the
+source `resources/` directory, but it ships no model entry, model example or API
+credential: the global model list is created by the user's Runtime on the device.
 
 System Runtime service
 ------------------------
@@ -39,7 +36,8 @@ device user (an image build in a chroot, a container or CI) keeps the packaged
 default of the dedicated `bianbu-runtime` account instead of failing, and does not
 enable the unit there.
 
-The package depends on `bianbu-agent-securityd (>= 0.1.18)`. The package
+The package depends on `bianbu-agent-securityd`; the exact minimum version is
+declared in `debian/control` and is not repeated here. The package
 transaction itself only writes files: an image build may run it in a chroot, a
 container or CI, where no systemd manager, no D-Bus and no securityd exist yet.
 Everything that needs the live device happens when the service starts, through
@@ -67,8 +65,8 @@ permission error. `/api/v1/runtime/status` reports `service_user` and `data_dir`
 for the same reason, and the console's Runtime status page shows both.
 
 Service start creates the service user's `~/.bianbu-agent`. The console port is
-derived from that account's UID - 9899 for UID 1000, then
-`9899 + ((uid - 1000) % 55637)` - so anyone can reach the console at
+derived from that account's UID - 9899 for UID 1000 and every UID below it,
+otherwise `9899 + ((uid - 1000) % 55637)` - so anyone can reach the console at
 `http://<device>:<port>/` even though the service account's home is not readable
 to them. The package ships no desktop entry, launcher or hicolor icon any more:
 the console is opened in a browser at that port. A copy of the retired entry
@@ -83,8 +81,9 @@ Package upgrades stop the service in `preinst` (along with any retired per-user
 `bianbu-agent-runtime@*.service` instances), then `postinst` enables and starts the
 shared unit again, which runs the device preparation unit first. That unit
 grants the securityd group membership and prepares the live `/run` directories;
-it publishes no signed Runtime manifest. A failed preparation leaves the
-service stopped instead of starting a Runtime that cannot reach securityd.
+it publishes no signed Runtime manifest. A failed
+preparation leaves the service stopped instead of starting a Runtime that cannot
+reach securityd.
 The device owns the securityd state, and `capabilities.db` is never deleted.
 
 Installing without a live device
@@ -119,60 +118,57 @@ of starting a Runtime that cannot open the securityd socket.
 Packaged components and upgrades
 --------------------------------
 
-The package profile supplies the tracked Agents, Tools, Skills, Hooks, Plugins,
-MCP and Model definitions from the source `.bianbu-agent` profile. On the first
-service start they are copied into the corresponding
-directories below `~/.bianbu-agent`. When the packaged profile changes, all
-package-managed component IDs are replaced, including locally edited copies.
-Changed or retired copies are saved first below:
+The package installs the tracked resource tree from the source `resources/`
+directory under `/usr/share/bianbu-agent-runtime/`. On the first service start
+the Runtime provisions the service user's `~/.bianbu-agent` profile, creating
+its required directories and writing `config.yaml` from the packaged profile
+the first time only. An existing `config.yaml` is the user's file: provisioning
+only adds the device's `presets` section to it when the profile declares one and
+the file has none, and never touches the other keys. Delete `config.yaml` to get
+the packaged profile back verbatim.
+
+The starter Expert is published by root outside the user profile, under
+`/var/lib/bianbu-agent-profiles/<profile-hash>/agents/`, and is replaced when the
+packaged declaration changes. Files the provisioner has to change are saved
+first below:
 
     ~/.bianbu-agent/backups/package-upgrade/<profile-digest>/
+    ~/.bianbu-agent/backups/system-agent-migration/
 
-Components created by the user under IDs that the package has never managed
-are preserved. When the packaged profile changes during an upgrade, the Runtime's
-`config.yaml` and all package-managed components are replaced
-from the packaged profile, including the LAN listening address, port, Bibit
-soul and built-in model selection. The packaged Bibit
-Provider under `models/custom-bibit` is also replaced from the DEB profile. Previous
-config, Agents, Providers and other managed files are saved under the same
-backup directory before replacement. User-created Agents and components whose
-IDs have never been supplied by the package, plus sessions, session logs and workspace,
-are not replaced. Removing the DEB does not remove the Runtime data or its
-backups.
-
-An existing `config.yaml` is the user's file: provisioning only adds the
-device's `presets` section to it when the profile declares one and the file has
-none, and never touches the other keys. Delete `config.yaml` to get the
-packaged profile back verbatim.
+Components the user creates under IDs the package has never managed are
+preserved, as are sessions, session logs and workspace. Removing the DEB does
+not remove the Runtime data or its backups.
 
 The profile keeps `agents`, `models`, `sessions`, `workspace`,
 `logs`, `runtime` and `backups`. Each Session owns
 `sessions/<session-id>.json` plus its transcript under
-`sessions/<session-id>/session.jsonl.zstd`. Extension roots (`skills`,
-`plugins`, `mcps`) are created on demand when an extension is actually
-installed, so an untouched profile holds no empty directories for them.
-Standalone Hook packages are retired: a Plugin provides its Hooks as package
-members, so there is no `hooks` root.
+`sessions/<session-id>/session.jsonl.zstd`. The global model list lives in
+`models/index.yaml` and `models/entries/<provider_id>__<model>.yaml`; it is
+created by the Runtime user and is not part of the packaged profile. Extension
+roots (`skills`, `plugins`, `mcps`, `tools`) are created on demand when an
+extension is actually installed, so an untouched profile holds no empty
+directories for them. A Plugin provides its Hooks as package members, so a
+profile has no `hooks` root.
 
 Model setup
 -----------
 
-The first launch creates one ordinary starter Agent with a persisted random
-`com.bianbu.<12-hex>` ID, bound to the packaged
-`custom:bibit / deepseek-flash` model. The service and control panel can therefore be
-used immediately. The package owns `models/custom-bibit/provider.yaml`; the first
-edit is copied into the Runtime user's
-`~/.bianbu-agent/models/custom-bibit/provider.yaml` with mode `0600`, and every later
-edit updates that user copy, so the packaged credential is never modified in place.
+The package ships no model entry and no API credential. The first service start
+publishes one ordinary starter Expert with a persisted random
+`com.bianbu.<12-hex>` ID in the package-owned system profile; the Expert declares
+no model, so the console works but every Run waits for a global model.
 
-1. Open **Configure provider** if you want to replace the packaged Bibit
-   credential or Base URL.
-2. Open **Select model** on the selected Agent if you want to change its model.
+1. Add a model on the console's model page (or run the `model create` and
+   `model activate` CLI commands): the first model becomes the global current
+   model in `~/.bianbu-agent/models/index.yaml`.
+2. Switch the global model on the same page at any time; every Expert without
+   a pinned model follows it. An Agent setting can also pin a provider/model
+   pair.
 
-Runtime Provider credentials are stored in each user's
-`~/.bianbu-agent/models` files with private permissions. They are never
-returned in API responses or written to logs; this DEB is the explicit
-exception because it intentionally embeds the deployment credential.
+Runtime model credentials are stored in the Runtime user's
+`~/.bianbu-agent/models/entries/*.yaml` with mode `0600`. They are never
+returned in API responses or written to logs. This DEB ships none, so a device
+without a selected model reports `global_model_required` until one is added.
 
 Open the packaged Runtime URL in a browser. Manual CLI use can still select another
 configuration with `BIANBU_AGENT_CONFIG` or `--config /path/to/config.yaml`.

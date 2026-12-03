@@ -84,13 +84,9 @@ async def test_security_plugin_change_rebuilds_the_worker(tmp_path):
 async def test_agent_declaration_cannot_request_an_execution_mode(tmp_path):
     """Agent 声明不能指定边界：securityd 才是唯一写入方。"""
     async with _api(tmp_path) as (client, _runtime):
-        await client.post('/api/v1/providers', json={
-            'id': 'mode-provider', 'label': 'Mode',
-            'base_url': 'https://model.test/v1', 'api_key': 'secret'})
         for section in ('execution', 'runtime'):
             response = await client.post('/api/v1/agents', json={
                 'name': 'Mode test',
-                'model': {'provider': 'mode-provider', 'name': 'test'},
                 'metadata': {section: {'requested_mode': 'sandbox'}}})
             assert response.status_code == 422, response.text
             assert f'metadata.{section}.requested_mode is retired' in response.text
@@ -117,13 +113,9 @@ async def test_create_persists_agent_without_starting_worker(tmp_path, monkeypat
 
     monkeypatch.setattr(WorkerSupervisor, 'start', unavailable_start)
     async with _api(tmp_path) as (client, runtime):
-        await client.post('/api/v1/providers', json={
-            'id': 'mode-provider', 'label': 'Mode',
-            'base_url': 'https://model.test/v1', 'api_key': 'secret'})
         pool = AgentWorkerPool(runtime.config)
         runtime.worker_supervisor = pool
-        response = await client.post('/api/v1/agents', json={
-            'name': 'Mode test', 'model': {'provider': 'mode-provider', 'name': 'test'}})
+        response = await client.post('/api/v1/agents', json={'name': 'Mode test'})
         assert response.status_code == 201, response.text
         data = response.json()['data']
         assert data['execution']['state'] == 'stopped'
@@ -145,9 +137,6 @@ async def test_create_persists_agent_without_starting_worker(tmp_path, monkeypat
 @pytest.mark.asyncio
 async def test_failed_registration_retires_worker_and_removes_definition(tmp_path):
     async with _api(tmp_path) as (client, runtime):
-        await client.post('/api/v1/providers', json={
-            'id': 'mode-provider', 'label': 'Mode',
-            'base_url': 'https://model.test/v1', 'api_key': 'secret'})
         pool = AgentWorkerPool(runtime.config)
         created_ids = []
 
@@ -158,8 +147,7 @@ async def test_failed_registration_retires_worker_and_removes_definition(tmp_pat
         runtime.register_logical_agent = fail_registration
         runtime.worker_supervisor = pool
         response = await client.post('/api/v1/agents', json={
-            'name': 'Fail registration',
-            'model': {'provider': 'mode-provider', 'name': 'test'}})
+            'name': 'Fail registration'})
         assert response.status_code == 503
         agent_id = created_ids[0]
         assert agent_id not in pool._supervisors
@@ -215,7 +203,7 @@ async def test_existing_run_keeps_model_and_next_run_reads_file_update(tmp_path)
     import asyncio
     from dataclasses import replace
     from bianbu_agent import RunEvent
-    from bianbu_agent.agents import AgentModel, ManifestAgentStore
+    from bianbu_agent.agents import ManifestAgentStore
     from bianbu_agent.agents.manager import AgentManager
     from tests.sdk.api.test_agents import _file_backed_api
 
@@ -227,16 +215,14 @@ async def test_existing_run_keeps_model_and_next_run_reads_file_update(tmp_path)
         async def stream(self, prompt, **kwargs):
             started.set()
             await finish.wait()
-            seen.append((self.agent.soul, self.model.model))
-            yield RunEvent('token', {'text': self.model.model})
+            model_name = getattr(self.model, "model", "default")
+            seen.append((self.agent.soul, model_name))
+            yield RunEvent('token', {'text': model_name})
             yield RunEvent('done', {})
 
     async with _file_backed_api(tmp_path) as (client, runtime):
-        await client.post('/api/v1/providers', json={
-            'id': 'edit-provider', 'base_url': 'https://model.test/v1', 'api_key': 'secret'})
         current = await runtime.agents.get('default')
-        await runtime.agents.update(replace(current, soul='original prompt',
-            model=AgentModel('edit-provider', 'original-model')))
+        await runtime.agents.update(replace(current, soul='original prompt'))
         # Simulate the Worker's independently created file store, sharing only files.
         runtime.runs._agents = AgentManager(
             store=ManifestAgentStore(runtime.home), model_registry=runtime._models,
@@ -246,13 +232,13 @@ async def test_existing_run_keeps_model_and_next_run_reads_file_update(tmp_path)
         first = await runtime.runs.run('first', 'hello', agent_id='default')
         await asyncio.wait_for(started.wait(), 2)
         response = await client.patch('/api/v1/agents/default', json={
-            'soul': 'updated prompt', 'model': {'provider': 'edit-provider', 'name': 'updated-model'}})
+            'soul': 'updated prompt'})
         assert response.status_code == 200, response.text
         finish.set()
         assert (await first.wait()).status == 'completed'
         second = await runtime.runs.run('second', 'hello', agent_id='default')
         assert (await second.wait()).status == 'completed'
-        assert seen == [('original prompt', 'original-model'), ('updated prompt', 'updated-model')]
+        assert [soul for soul, _ in seen] == ['original prompt', 'updated prompt']
 
 @pytest.mark.asyncio
 async def test_capability_selection_applies_without_restarting_idle_worker(tmp_path):

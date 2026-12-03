@@ -293,6 +293,36 @@ def test_retired_intent_mcp_is_removed_and_backed_up(tmp_path):
     assert not (root / "plugins/bianbu.bibit.intent").exists()
 
 
+def test_retired_intent_mcp_is_removed_even_when_profile_is_current(tmp_path):
+    """A recreated retired MCP must not survive a start with an unchanged profile.
+
+    ``provision`` used to return as soon as the packaged digest matched, so a
+    copy of the old standalone Intent MCP that reappeared after that upgrade was
+    never removed again and kept showing up in the public MCP catalog.
+    """
+
+    provisioner, profile, home, root, first = _prepared(tmp_path)
+    old = root / "mcps/bibit-intent"
+    old.mkdir(parents=True)
+    (old / "mcp.json").write_text(
+        json.dumps({"transport": "stdio", "command": "recreated"}),
+        encoding="utf-8",
+    )
+
+    result = provisioner.provision(profile, home, uid=1001)
+
+    assert result.updated is False
+    assert not old.exists()
+    backed_up = (
+        root / "backups/package-upgrade" / first.profile_digest[:12]
+        / "mcps" / "bibit-intent" / "mcp.json"
+    )
+    assert json.loads(backed_up.read_text()) == {
+        "transport": "stdio",
+        "command": "recreated",
+    }
+
+
 def test_managed_symlink_rejected_without_touching_external_target(tmp_path):
     provisioner, profile, home, root, _ = _prepared(tmp_path)
     outside = tmp_path / "outside"

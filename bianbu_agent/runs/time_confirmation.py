@@ -100,7 +100,7 @@ async def resolve_cloud_time_confirmation(result, *, target, context, control):
                       metadata={**dict(result.metadata), "mcp_error": not outcome["ok"]})
 
 
-async def resolve_time_confirmation(request, *, handle, control, decisions, pending, waiting, session_id, run_id, wait_for_resume):
+async def resolve_time_confirmation(request, *, handle, control, decisions, pending, waiting, session_id, run_id, wait_for_resume, task_metadata=None):
     if not isinstance(request, Mapping) or request.get("kind") != "disable_ntp_and_set_time":
         raise ValueError("Invalid time approval")
     if not all(isinstance(request.get(key), str) and request[key] for key in ("id", "token", "datetime", "description")):
@@ -129,7 +129,13 @@ async def resolve_time_confirmation(request, *, handle, control, decisions, pend
         try:
             outcome = await _complete(request, session_id, decision)
         except Exception:
+            if task_metadata is not None:
+                task_metadata["task_status"] = "unverified"
             return "时间操作结果未确认，请先检查系统时间和自动校时状态；本次不会自动重试。"
+        if task_metadata is not None:
+            task_metadata["task_status"] = (
+                "failed" if not outcome["ok"] else "cancelled" if decision == "reject" else "succeeded"
+            )
         return str(outcome["reply"]) + ("\n" + str(outcome.get("detail")) if not outcome["ok"] and outcome.get("detail") else "")
     finally:
         waiter.cancel()

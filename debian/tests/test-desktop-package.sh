@@ -33,15 +33,21 @@ test -x "$provisioner"
 test -r "$resources/config.yaml"
 test ! -e "$root/usr/share/bianbu-agent-runtime/security-manifest"
 test -r "$resources/agents/com.bianbu.627d97ad908c/agent.yaml"
-test -r "$resources/models/custom-bibit/provider.yaml"
+test ! -e "$resources/models/custom-bibit"
+test ! -e "$resources/models/index.yaml"
 test ! -e "$resources/default-profile"
 # Plugin Console 机制已移除：系统插件不再携带 console.py。
+started_agent="$resources/agents/com.bianbu.627d97ad908c"
 test ! -e "$resources/plugins/bianbu.memory/console.py"
-test ! -e "$resources/plugins/bianbu.bibit.intent/console.py"
-test -r "$resources/plugins/bianbu.memory/plugin.yaml"
-test -d "$resources/plugins/bianbu.bibit.intent"
-test -r "$resources/plugins/bianbu.bibit.intent/plugin.yaml"
-test ! -e "$resources/plugins/bianbu.bibit.intent/tools/intent_classify"
+test ! -e "$started_agent/plugins/bianbu.bibit.intent/console.py"
+test -r "$started_agent/plugins/bianbu.memory/plugin.yaml"
+test -d "$started_agent/plugins/bianbu.bibit.intent"
+test -r "$started_agent/plugins/bianbu.bibit.intent/plugin.yaml"
+test ! -e "$started_agent/plugins/bianbu.bibit.intent/tools/intent_classify"
+test -r "$resources/skills/using-apm/SKILL.md"
+test -d "$resources/models"
+test -d "$resources/plugins"
+test -d "$resources/skills"
 test -d "$resources/mcps"
 
 # 清理参照必须还是当年那份入口（退役前 /usr/share/applications 的逐字节副本）。
@@ -84,10 +90,7 @@ test ! -e "$test_home/.bianbu-agent/plugins/bianbu.bibit.intent/tools/intent_cla
 "$python" -c '
 import sys, yaml
 agent = yaml.safe_load(open(sys.argv[1], encoding="utf-8"))["agent"]
-assert agent["model"] == {"provider": "custom:bibit", "name": "deepseek-flash"}
-assert "*" not in agent["plugins"]
-assert agent["plugins"]
+assert "model" not in agent
+assert "plugins" not in agent
+assert "skills" not in agent
 ' "$starter_agent"
-grep -q '^provider: custom:bibit$' "$resources/models/custom-bibit/provider.yaml"
-grep -q '^  api_key: sk-' "$resources/models/custom-bibit/provider.yaml"
-test "$(stat -c '%a' "$resources/models/custom-bibit/provider.yaml")" = 644

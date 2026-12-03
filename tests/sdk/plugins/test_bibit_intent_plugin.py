@@ -13,14 +13,10 @@ from tests.builtin_hook_support import ScriptUnitLoader
 from bianbu_agent.plugins import RunContext
 
 import sys
+from tests.expert_resource_paths import starter_plugin
 
 
-PLUGIN_ROOT = (
-    Path(__file__).resolve().parents[3]
-    / "resources"
-    / "plugins"
-    / "bianbu.bibit.intent"
-)
+PLUGIN_ROOT = starter_plugin("bianbu.bibit.intent")
 
 
 def test_plugin_ships_readonly_control_admin_mcps():

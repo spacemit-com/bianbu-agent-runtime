@@ -11,8 +11,9 @@ from types import SimpleNamespace
 import sys
 
 import pytest
+from tests.expert_resource_paths import starter_plugin
 
-ROOT = Path(__file__).parents[1] / 'resources/plugins/bianbu.security'
+ROOT = starter_plugin("bianbu.security")
 
 
 @pytest.mark.asyncio

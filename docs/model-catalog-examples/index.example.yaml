@@ -1,0 +1,4 @@
+# 全局模型选择。实际文件为 ~/.bianbu-agent/models/index.yaml。
+# 只保存当前模型 ID，不保存任何凭据或模型明细。
+schema_version: 1
+current_model: deepseek__deepseek-chat

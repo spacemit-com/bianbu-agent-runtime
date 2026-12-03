@@ -77,6 +77,7 @@ class CapabilitySource:
 class InstalledCapability:
     source: CapabilitySource
     enabled: bool = False
+    attachment_only: bool = False
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "enabled", bool(self.enabled))

@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 import pytest
 from bianbu_agent.hooks.command import inspect_command_hook
+from tests.expert_resource_paths import STARTER_PLUGINS
 
 
 @pytest.mark.parametrize('change', [
@@ -38,7 +39,7 @@ def test_command_configuration_has_no_scheduling_keys(tmp_path, key):
         inspect_command_hook(path)
 
 
-SHIPPED_HOOKS = Path(__file__).resolve().parents[3] / 'resources/plugins'
+SHIPPED_HOOKS = STARTER_PLUGINS
 
 
 def test_shipped_command_hooks_declare_a_loadable_manifest():

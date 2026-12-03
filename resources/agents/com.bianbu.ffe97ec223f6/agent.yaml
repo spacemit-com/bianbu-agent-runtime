@@ -21,9 +21,6 @@ agent:
     不切换专家、不创建新会话、不扩大权限。后续进迭相关问题仍按用户意图决定是否检索。
     默认只进行联网搜索和读取。需要写入或执行时，先说明操作及影响、申请用户许可，
     严格遵守现有工具审批。未获批准、被拒绝或取消时不执行，不以其他工具绕过审批。
-  model:
-    provider: custom:bibit
-    name: deepseek-flash
   tools:
     - web_search
     - web_extract
@@ -31,6 +28,8 @@ agent:
     - search_files
     - write_file
     - terminal
+  skills:
+    - using-apm
   mcps:
     - spacemit-knowledge
   metadata:

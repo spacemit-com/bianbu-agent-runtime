@@ -137,6 +137,8 @@ async def _server_views(
         getattr(catalog, "private_owners", {}) or {}
     ) if catalog is not None else {}
     for mcp_id, mcp_runtime in generation.mcps.items():
+        if (CapabilityKind.MCP, str(mcp_id)) in private_owners:
+            continue
         plugin_status = generation.statuses.get(mcp_runtime.runtime_id)
         status = str(
             snapshot.statuses.get(
@@ -178,6 +180,8 @@ async def _server_views(
         active_ids = set(generation.mcps)
         for runtime_id, source in catalog.mcp_sources.items():
             if source.capability_id in active_ids:
+                continue
+            if (CapabilityKind.MCP, source.capability_id) in private_owners:
                 continue
             descriptor = _read_mcp_descriptor(source.manifest_path)
             plugin_status = generation.statuses.get(runtime_id)

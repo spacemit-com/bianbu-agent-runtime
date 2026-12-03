@@ -896,7 +896,7 @@ class PluginManager:
         return InventorySnapshot(
             revision=snapshot.revision,
             items=tuple(
-                replace(item, enabled=False)
+                replace(item, enabled=False, attachment_only=False)
                 if (
                     item.source.kind is CapabilityKind.PLUGIN
                     and item.source.capability_id in disabled_plugins
@@ -966,6 +966,7 @@ def _snapshot_signature(snapshot: InventorySnapshot) -> tuple[object, ...]:
                 str(item.source.root),
                 item.source.content_digest,
                 item.enabled,
+                item.attachment_only,
             )
             for item in sorted(
                 snapshot.items,

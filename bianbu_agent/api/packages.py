@@ -14,6 +14,7 @@ from typing import cast
 from fastapi import APIRouter, HTTPException, Request, Response
 
 from bianbu_agent.agents import AgentManifest, agent_model_data
+from bianbu_agent.security.enablement import security_plugin_selected
 from bianbu_agent.api.contracts import PackageInstallRequest, PackageKind, PluginCreateRequest
 from bianbu_agent.api.errors import success
 from bianbu_agent.api.catalog_dependencies import (
@@ -295,6 +296,23 @@ async def install_package(
                         }) from exc
                 runtime._security_pending[installed.id] = str(exc)
                 security_status = "security_pending"
+            # Installing an Agent makes that ID usable again. A previously
+            # deleted Agent stays in the supervisor's retired set, and
+            # ``for_agent`` refuses it forever after, so the first prompt of a
+            # reinstalled Expert failed with "Agent Worker was deleted" until
+            # the Runtime restarted. Creating an Agent through
+            # POST /api/v1/agents already activates it; installing a package
+            # has to do the same.
+            pool = getattr(runtime, "worker_supervisor", None)
+            activate_worker = getattr(pool, "activate_agent", None)
+            if callable(activate_worker):
+                spec = installed.manifest.spec
+                security_enabled = security_plugin_selected(spec.plugins)
+                activate_worker(
+                    installed.id,
+                    requested_mode="auto" if security_enabled else "host",
+                    security_enabled=security_enabled,
+                )
         if kind is not PackageKind.AGENT:
             try:
                 await _reload_active_worker(runtime)

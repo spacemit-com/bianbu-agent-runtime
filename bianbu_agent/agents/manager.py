@@ -201,17 +201,20 @@ class AgentManager:
         selectors stay strict because they are the boundary of what the model
         may call at all.
         """
-        if (
-            not isinstance(spec.model, AgentModel)
-            and not self._models.has_default_model
-            and not allow_model_repair
-        ):
-            raise AgentValidationError("Agent model is required: agent_model_required")
         if spec.model:
+            # A pinned Agent model must resolve. Only the model-less
+            # declaration defers to the global model list at run start, so a
+            # record can exist before the user picks a global model.
             try:
                 self._models.resolve(spec.model)
             except ModelResolutionError as exc:
-                raise AgentValidationError(f"Agent model is unavailable: {spec.model}") from exc
+                raise AgentValidationError(
+                    f"Agent model is unavailable: {spec.model}"
+                ) from exc
+        elif not allow_model_repair and not self._models.has_default_model:
+            raise AgentValidationError(
+                "Global model is required: global_model_required"
+            )
         selected_generation = self._generation() if generation is None else generation
         _validate_selector(spec.tools, "tools")
         _validate_selector(spec.skills, "skills")

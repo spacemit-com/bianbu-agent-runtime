@@ -9,12 +9,11 @@ from pathlib import Path
 import httpx
 import pytest
 
-from bianbu_agent.agents import AgentModel, AgentSpec, InMemoryAgentRegistry
-from bianbu_agent.api.contracts import ProviderCreateRequest
-from bianbu_agent.api.models import create_provider_resource
+from bianbu_agent.agents import AgentSpec, InMemoryAgentRegistry
 from bianbu_agent.api.attachments import session_image_input_available
 from bianbu_agent.config import RuntimeConfig
-from bianbu_agent.models import ModelConfig, YAMLModelStore
+from bianbu_agent.models import YAMLModelStore
+from bianbu_agent.models.catalog import GlobalModelCatalog
 from bianbu_agent.models.vision import (
     IMAGE_UNSUPPORTED_MESSAGE,
     MODEL_DOES_NOT_SUPPORT_IMAGES,
@@ -42,14 +41,6 @@ from bianbu_agent.tools.models import ToolLoadContext
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 32
 MAX_IMAGE_BYTES = 10 * 1024 * 1024
-PROVIDER_BODY = {
-    "id": "custom:test",
-    "label": "Test",
-    "base_url": "https://models.example.test/v1",
-    "api_key": "test-secret",
-}
-
-
 class _Engine:
     async def stream(self, prompt, **kwargs):
         del prompt, kwargs
@@ -58,21 +49,19 @@ class _Engine:
 
 @asynccontextmanager
 async def _api(root: Path, *, model_name: str = "deepseek-chat"):
-    # The Agent's model is materialized at startup, so its Provider credential
-    # has to exist before the Runtime starts.
-    store = YAMLModelStore(root / ".bianbu-agent" / "models")
-    await store.open()
+    catalog = GlobalModelCatalog(root / ".bianbu-agent" / "models")
+    await catalog.open()
     try:
-        await create_provider_resource(store, ProviderCreateRequest(**PROVIDER_BODY))
+        await catalog.create(
+            provider_id="custom:test",
+            provider_label="Test",
+            base_url="https://models.example.test/v1",
+            api_key="test-secret",
+            model=model_name,
+        )
     finally:
-        await store.close()
-    agents = (
-        AgentSpec(
-            id="default",
-            name="Default",
-            model=AgentModel(provider="custom:test", name=model_name),
-        ),
-    )
+        await catalog.close()
+    agents = (AgentSpec(id="default", name="Default"),)
     runtime = BianbuAgentRuntime(
         config=RuntimeConfig(data_dir=root / ".bianbu-agent"),
         default_model=None,
@@ -235,18 +224,18 @@ async def test_vision_capability_binding_overrides_a_text_only_chat_model(
     tmp_path: Path,
 ) -> None:
     async with _api(tmp_path) as (client, runtime):
-        await runtime.model_configs.create_model_resource(
-            ModelConfig(
-                id="vision-model",
-                provider="custom:test",
-                model="deepseek-v4-flash-vision-exp",
-            )
+        await runtime.model_configs.create(
+            provider_id="custom:test",
+            provider_label="Test",
+            base_url="https://models.example.test/v1",
+            api_key="test-secret",
+            model="deepseek-v4-flash-vision-exp",
         )
-        await runtime.model_configs.upsert_capability_binding(
-            capability="vision",
-            model_id="vision-model",
-            options={},
+        entry = next(
+            item for item in await runtime.model_configs.list()
+            if item.model == "deepseek-v4-flash-vision-exp"
         )
+        await runtime.model_configs.activate(entry.id)
 
         support = await client.get("/api/v1/sessions/session-1/vision")
 
@@ -495,7 +484,7 @@ async def test_an_unknown_model_is_judged_by_what_the_route_actually_did(
     context = ToolLoadContext(workspace_root=workspace, services={"home_root": tmp_path})
 
     async def no_agent_model(_context):
-        return "custom:test", "unreviewed-model"
+        return "", ""
 
     async def fake_describe(_path, _media_type, _question, _model):
         return "a red square", prompt_tokens
@@ -504,8 +493,15 @@ async def test_an_unknown_model_is_judged_by_what_the_route_actually_did(
         def resolve_capability(self, _name):
             return None
 
-        def resolve_agent_model(self, selected):
-            return selected
+        def resolve_current_model(self):
+            from bianbu_agent.models import OpenAICompatibleModel
+
+            return OpenAICompatibleModel(
+                model="unreviewed-model",
+                provider_id="custom:test",
+                base_url="https://models.example.test/v1",
+                api_key="test-secret",
+            )
 
     monkeypatch.setattr(tool_module, "_agent_model", no_agent_model)
     monkeypatch.setattr(tool_module, "YAMLModelResolver", lambda _root: _Resolver())
@@ -576,22 +572,21 @@ async def test_image_tool_describes_the_image_with_the_bound_vision_model(
 
 
 async def _vision_workspace(tmp_path: Path, base_url: str):
-    from bianbu_agent.models import YAMLModelStore
-
     workspace = tmp_path / "workspace"
     (workspace / "attachments").mkdir(parents=True)
     (workspace / "attachments" / "a.png").write_bytes(PNG)
-    store = YAMLModelStore(tmp_path / "models")
-    await store.open()
+    catalog = GlobalModelCatalog(tmp_path / "models")
+    await catalog.open()
     try:
-        await store.upsert_project_capability(
-            capability="vision",
-            model="vision-model",
+        await catalog.create(
+            provider_id="custom:test",
+            provider_label="Test",
             base_url=base_url,
             api_key="test-secret",
+            model="vision-model",
         )
     finally:
-        await store.close()
+        await catalog.close()
     return workspace
 
 

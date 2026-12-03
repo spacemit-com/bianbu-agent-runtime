@@ -4,14 +4,14 @@ from __future__ import annotations
 import sys
 import types
 from enum import Enum
+from tests.expert_resource_paths import starter_plugin
 
 
 def _load_uds_transport():
     import importlib.util
     from pathlib import Path
 
-    path = (Path(__file__).resolve().parents[2]
-            / "resources/plugins/bianbu.security/lib/uds_transport.py")
+    path = starter_plugin("bianbu.security") / "lib/uds_transport.py"
     spec = importlib.util.spec_from_file_location("_cc_uds_transport", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -155,8 +155,7 @@ def _load_mapping(monkeypatch):
         return real_import(name, *args, **kwargs)
 
     monkeypatch.setattr(builtins, "__import__", fake_import)
-    path = (Path(__file__).resolve().parents[2]
-            / "resources/plugins/bianbu.security/lib/mapping.py")
+    path = starter_plugin("bianbu.security") / "lib/mapping.py"
     spec = importlib.util.spec_from_file_location("_cc_mapping", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

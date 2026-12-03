@@ -9,7 +9,10 @@ Bianbu Agent Runtime 是一个由 YAML 配置驱动的 Agent 服务，也是 Bia
   得到同一份投影，切换页面不会中断后台 Run。
 - **可插拔**：Plugin 可贡献 Tool、Skill、Hook、MCP Server 和 Console 页面。
 - **安全边界**：Tool 审批、per-Agent 能力同步、securityd 信任链，生产模式 fail-closed。
-- **模型即配置**：Provider 只保存连接信息，模型名写在每个 Agent 自己的 `agent.yaml` 里。
+- **默认使用全局模型**：未固定模型的专家使用 `models/index.yaml` 里选中的那一个模型；固定了
+  `provider`/`name` 的 Agent 记录按该固定选择解析。每个模型是一份不可修改的条目，自带
+  Base URL、API Key 和模型名，因此不同服务商下的同名模型可以并存。没有选中模型时 Run 会报
+  `global_model_required`，控制台会引导去添加。
 - **面向端侧**：目前只支持在 SpacemiT K3（riscv64）上运行。
 
 ## 文档
@@ -63,7 +66,7 @@ bianbu-agent-runtime.service            （整机一个，开机启动）
 | `bianbu_agent/security/` | securityd 客户端、中间件、沙箱、DLP 与系统调用策略 |
 | `bianbu_agent/console/web/` | 内置 Web 控制台静态资源 |
 | `bianbu_agent/cli/` | `bianbu-agent` 命令行 |
-| `resources/` | 包内置的 Starter Agent、系统插件、模型与 MCP 定义 |
+| `resources/` | 包内置的 Starter Agent、系统 Skill/Plugin 与 MCP 定义；模型条目由用户管理 |
 | `debian/` | Debian 打包、systemd unit、polkit 与 provisioning 脚本 |
 
 ### 会话、Run 与事件
@@ -113,10 +116,12 @@ cd bianbu-agent-runtime
 `run.sh` 只做两件事——准备开发配置，然后 `exec` 源码 Runtime：
 
 - 铺开开发默认环境变量（每一项都能用同名环境变量覆盖）；
-- 把 `config/development.yaml` 与开发自签安全清单合并成
-  `.bianbu-agent/config-all.yaml`；
-- 生成 Starter Agent，并注册开发自签安全身份（这一步需要 `sudo`）；
-- 停掉占用同一端口的已安装系统服务，然后在源码目录里拉起 Runtime。
+- 生成合并后的启动配置 `.bianbu-agent/config-all.yaml`
+  （`scripts/prepare-development-config.py`）；
+- 创建预置专家；
+- 如果配置指定的已安装 Runtime 服务正在运行，先停止该服务，再从源码目录启动 Runtime。
+
+以非 root 用户运行时，脚本用 `sudo` 创建预置专家和停止已安装的服务。
 
 浏览器打开 <http://localhost:9899/chat> 进入控制台。
 
@@ -129,8 +134,9 @@ uv run bianbu-agent --config config/development.yaml model bootstrap-chat
 uv run --locked bianbu-agent --config config/development.yaml
 ```
 
-`model bootstrap-chat` 会交互式询问 Provider 连接信息和模型名并写入本地数据目录；已配置
-时直接退出。Runtime 会生成 `com.bianbu.<12 位随机十六进制>` 形式的 Agent ID，并在命令
+`model bootstrap-chat` 会交互式询问 Provider ID、OpenAI 兼容 Base URL、模型名和 API Key，
+创建第一个全局模型并把它设为当前模型；已有选中模型时直接退出。之后在控制台的模型页面
+添加或切换模型。Runtime 会生成 `com.bianbu.<12 位随机十六进制>` 形式的 Agent ID，并在命令
 输出里返回；任何 Agent 都可以删除。
 
 项目源码和 Linux riscv64 上的 SpacemiT wheel 统一使用 Python 3.14，仓库根的
@@ -138,37 +144,45 @@ uv run --locked bianbu-agent --config config/development.yaml
 
 ## 配置
 
-后端全局只保存服务商连接信息和凭据，具体模型名不建立全局记录，而是直接写入每个 Agent 的
-`agent.yaml`：
+模型列表是全局的：未固定模型的专家使用 `models/index.yaml` 中选中的那一个模型。每个模型是一份
+不可修改的文件，自带连接信息和凭据，所以不同服务商下的同名模型不会冲突：
 
 ```text
 models/
-├── openai/
-│   └── provider.yaml
-└── anthropic/
-    └── provider.yaml
+├── index.yaml                      # 只保存当前模型 ID
+└── entries/
+    ├── deepseek__deepseek-chat.yaml
+    └── openrouter__deepseek-chat.yaml
 
-agents/writer/agent.yaml:
-  model:
-    provider: openai
-    name: gpt-5
-    effort: low
+models/entries/deepseek__deepseek-chat.yaml:
+  schema_version: 1
+  id: deepseek__deepseek-chat
+  provider_id: deepseek
+  provider_label: DeepSeek
+  protocol: openai-compatible
+  base_url: https://api.deepseek.com/v1
+  api_key: sk-...
+  model: deepseek-chat
 ```
 
-运行时严格按 Agent 保存的 `provider + name` 解析，不存在全局默认服务商或默认模型；
-`effort` 随该模型选择一起保存，取值为 `off`、`low`、`high`、`max`，省略时为 `low`。
-`provider.yaml` 使用 `0600` 权限，因为其中可能包含 API Key。
+专家可以不携带模型选择，此时由运行时解析全局当前模型；没有选中模型时 Run 报
+`global_model_required`。模型 ID 使用 `<provider_id>__<model>`，条目权限为 `0600`，因为其中
+可能包含 API Key。
 
 Agent 配置里 `name` 是调用名，`name_zh`/`name_en` 是 Console 与 Bibit 各自语言下的展示名，
 `description`/`description_zh` 是对应的界面简介；展示字段为空时回退到 `name`。
-`description` 不进入 LLM 上下文，模型行为由 `soul` 定义。新的 `agent.yaml` 写成
-`schema_version: 2`（与 AgentHub 的 Power 格式 v2 一致），版本 1 的记录仍可读取。Agent HTTP
-API 同样使用这些字段和 `soul`，不再接受旧的 `instructions` 字段。
+`description` 不进入 LLM 上下文，模型行为由 `soul` 定义。Agent 记录也可以显式固定
+`provider`/`name`，此时 `model.effort`（`off`、`low`、`high`、`max`，默认 `low`）作用于该固定
+模型；包内 starter 不固定任何模型。`agent.yaml` 使用
+`schema_version: 2`（与 AgentHub 的 Power 格式 v2 一致），版本 1 的记录可以读取。Agent HTTP
+API 使用这些字段和 `soul`。
 
 ### 数据目录
 
 `data_dir` 下可包含 `agents/`、`models/`、`sessions/`、`skills/`、`mcps/`、`plugins/`、
-`workspace/` 和 `logs/`；`skills/`、`mcps/`、`plugins/` 等扩展根由写入它们的 manager 按需
+`workspace/` 和 `logs/`。`models/` 保存全机共享的模型列表：`index.yaml` 只记录当前模型 ID，
+`entries/<provider_id>__<model>.yaml` 一模型一份不可修改的条目。`skills/`、`mcps/`、`plugins/`
+等扩展根由写入它们的 manager 按需
 创建。独立 MCP 位于 `mcps/<mcp-id>/`。默认插件位于 `plugins/<plugin-id>/`，可贡献 Hook、
 Tool、Skill、Console，以及 `mcps/<name>/` 下的多个 MCP Server。
 
@@ -200,9 +214,8 @@ Runtime 会动态检查 `terminal` 的命令参数：只要检测到独立的 `r
 
 Runtime 会把逻辑 Agent（默认 Agent、API 创建的专家以及导入的 `.agent` 包）在持久化后注册
 到 securityd，并在 Worker 启动前用 Agent 声明的 `permissions.capabilities`、tools、skills、
-MCP 和 hooks 做一次替换式能力同步。这条逻辑身份注册不要求每个 Agent 都具备单独的签名清单；
-受控 Worker lease 仍可由生产部署单独启用。删除专家时，Runtime 先调用 securityd 的
-`UnregisterAgent`，确认成功后才删除本地声明；注销失败会保留专家并返回错误。
+MCP 和 hooks 做一次替换式能力同步。受控 Worker lease 仍可由生产部署单独启用。删除专家时，
+Runtime 先调用 securityd 的 `UnregisterAgent`，确认成功后才删除本地声明；注销失败会保留专家并返回错误。
 
 `./run.sh` 面向开发态，默认 `BIANBU_SECURITY=1`、`BIANBU_RUNTIME_SECURITY=required`、
 `BIANBU_SANDBOX=off`，并且不给 Worker 施加 cgroup `MemoryMax`/`CPUQuota`/`TasksMax`：
@@ -278,8 +291,9 @@ DeepSeek Harness 同时也是本仓的行为参考。带上游 revision 与文�
 
 ## 模型、工具与 MCP
 
-每个 Agent 在 `agent.yaml` 中保存模型，运行时按此解析。默认引擎是 LangGraph，但
-`AgentEngine` 是抽象契约，`engine_builder` 可注入其它实现；插件契约里不出现 LangGraph。
+未固定模型的专家使用全局当前模型；固定了 `provider`/`name` 的 Agent 记录按该固定选择解析。
+默认引擎是 LangGraph，但 `AgentEngine` 是抽象契约，`engine_builder` 可注入其它实现；插件契约里
+不出现 LangGraph。
 
 内置工具源码按职责组织在 `bianbu_agent/tools/`，用户工具目录仅用于扩展。MCP Server 可
 从控制台 MCP 页面或 CLI 安装。stdio MCP 命令按 POSIX 参数规则解析并直接执行，不经过
@@ -327,7 +341,7 @@ DEB 安装一个整机唯一的系统级服务 `bianbu-agent-runtime.service`，
 家目录、文件资源、sudo/PAM 都依赖它。安装时找不到设备用户（镜像 chroot、容器、CI）就保留
 包内默认的 `bianbu-runtime` 账号，并且不 enable。
 
-持久状态位于服务用户的 `~/.bianbu-agent/`，控制台端口由 UID 推出：UID 1000 是 9899，
+持久状态位于服务用户的 `~/.bianbu-agent/`，控制台端口由 UID 推出：UID ≤ 1000 时是 9899，
 其余是 `9899 + ((uid - 1000) % 55637)`。Host 与 bwrap Worker 继续使用 system transient
 scope，polkit 只放行来自 `bianbu-agent-runtime.service` 的调用，不给本地会话任何 unit 管理
 权限——控制台在浏览器里按端口打开，不需要有人从桌面把它拉起来。
@@ -351,13 +365,16 @@ sudo systemctl restart bianbu-agent-runtime.service
 `/api/v1/runtime/status` 也返回 `service_user` 和 `data_dir`，控制台的「Runtime 状态」页
 会显示。开发联调仍可用 `BIANBU_AGENT_CONFIG=/path/config.yaml` 显式覆盖配置。
 
-预装 Agent、Skill、Plugin、MCP 和模型定义由系统包提供，统一安装到
-`/usr/share/bianbu-agent-runtime/`，升级可直接替换。内置工具位于 Python 包的
+预装 Agent、Skill、Plugin 和 MCP 由系统包提供，统一安装到
+`/usr/share/bianbu-agent-runtime/`，升级可直接替换。系统包不含任何模型条目：全局模型列表
+由用户在服务用户的 `~/.bianbu-agent/models/` 下创建。内置工具位于 Python 包的
 `bianbu_agent/tools/`；默认 Agent 的稳定实例位于 `/var/lib/bianbu-agent-profiles/`。
 AgentHub 安装、应用编辑产生的资源和运行数据写入 `~/.bianbu-agent/`，同 ID 的用户定义优先。
 部署语言 `deployment.language` 仅支持 `zh`（简体中文）和 `en`（英文）。
 
 ## 源码构建
+
+原生 riscv64 构建与安装副作用见 [BUILDING.zh-CN.md](BUILDING.zh-CN.md)。
 
 ```bash
 uv sync --locked                 # 创建锁定的 Python 环境

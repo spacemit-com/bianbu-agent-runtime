@@ -108,6 +108,41 @@ async def test_runtime_stream_stops_after_upgrade_submission():
     assert graph.finished
 
 
+@pytest.mark.asyncio
+async def test_runtime_stream_stops_after_accepted_reboot():
+    import json
+    from bianbu_agent.runs.device_action import REBOOT_TOOL
+
+    tool_name = encode_tool_name(REBOOT_TOOL)
+    result = json.dumps({"ok": True, "detail": {
+        "device_action": "reboot", "status": "accepted", "expected_disconnect": True,
+    }})
+
+    class Graph:
+        resumed = False
+        closed = False
+
+        async def astream(self, _input, **_kwargs):
+            try:
+                yield AIMessage(content='', tool_calls=[
+                    {'name': tool_name, 'args': {}, 'id': 'reboot'},
+                ]), {}
+                yield ToolMessage(content=result, name=tool_name, tool_call_id='reboot'), {}
+                self.resumed = True
+                yield AIMessage(content='must not wait for the model'), {}
+            finally:
+                self.closed = True
+
+    graph = Graph()
+    events = [event async for event in LangGraphEngine(graph).stream(
+        '重启电脑', session_id='session',
+        control=RunControl(request_id='run', session_id='session'),
+    )]
+    assert not graph.resumed
+    assert graph.closed
+    assert any(event.kind == 'token' and '重启指令已发送' in event.payload['text'] for event in events)
+
+
 @pytest.mark.parametrize('content', [
     '{"ok":false,"message":"需要确认降级"}',
     '{"ok":true,"message":"更新已完成"}',

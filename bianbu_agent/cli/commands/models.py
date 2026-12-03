@@ -8,23 +8,36 @@ import sys
 from bianbu_agent.cli.output import emit
 from bianbu_agent.config import load_runtime_config
 from bianbu_agent.home import AgentHome
-from bianbu_agent.models import (
-    ModelConfig,
-    ProviderConfig,
-    YAMLModelStore,
-    model_config_view,
-)
+from bianbu_agent.models.catalog import GlobalModelCatalog
 
 
-async def model_command(store: YAMLModelStore, args: argparse.Namespace) -> int:
+def _public(entry: object) -> dict[str, object]:
+    return {
+        "id": entry.id,
+        "provider_id": entry.provider_id,
+        "provider_label": entry.provider_label,
+        "model": entry.model,
+        "configured": entry.configured,
+    }
+
+
+async def model_command(store: GlobalModelCatalog, args: argparse.Namespace) -> int:
     if args.action == "list":
-        value = [model_config_view(item) for item in await store.list()]
+        current = await store.current_model()
+        value = [
+            {**_public(item), "current": item.id == (current.id if current else None)}
+            for item in await store.list()
+        ]
     elif args.action == "create":
-        value = model_config_view(
-            await store.create(
-                ModelConfig(args.model_id, args.provider, args.model, args.base_url)
-            )
-        )
+        value = _public(await store.create(
+            provider_id=args.provider,
+            provider_label=args.provider,
+            base_url=args.base_url,
+            api_key=args.api_key,
+            model=args.model,
+        ))
+    elif args.action == "activate":
+        value = _public(await store.activate(args.model_id))
     elif args.action == "bootstrap-chat":
         print(
             "bootstrap-chat must be invoked through the bianbu-agent command.",
@@ -33,36 +46,37 @@ async def model_command(store: YAMLModelStore, args: argparse.Namespace) -> int:
         return 2
     elif args.action == "show":
         stored = await store.get(args.model_id)
-        value = None if stored is None else model_config_view(stored)
+        value = None if stored is None else _public(stored)
     else:
         value = {"deleted": await store.delete(args.model_id)}
     emit(value)
     return 0
 
 
-async def chat_bootstrap_exists(store: YAMLModelStore) -> bool:
-    return bool(await store.list_providers())
+async def chat_bootstrap_exists(store: GlobalModelCatalog) -> bool:
+    return await store.current_model() is not None
 
 
-def prompt_chat_bootstrap() -> tuple[str, str, str] | int:
+def prompt_chat_bootstrap() -> tuple[str, str, str, str] | int:
     if not sys.stdin.isatty():
         print("Chat model bootstrap requires an interactive terminal.", file=sys.stderr)
         return 2
     try:
         provider_id = input("Provider ID: ").strip()
         base_url = input("OpenAI-compatible Base URL: ").strip()
+        model = input("Model name: ").strip()
         api_key = getpass.getpass("API Key: ").strip()
     except (EOFError, KeyboardInterrupt):
         print("\nChat model bootstrap cancelled.", file=sys.stderr)
         return 130
-    if not provider_id or not base_url or not api_key:
-        print("Provider ID, Base URL, and API Key are required.", file=sys.stderr)
+    if not provider_id or not base_url or not model or not api_key:
+        print("Provider ID, Base URL, model name and API Key are required.", file=sys.stderr)
         return 2
-    return provider_id, base_url, api_key
+    return provider_id, base_url, model, api_key
 
 
 async def inspect_chat_bootstrap(home: AgentHome) -> bool:
-    store = YAMLModelStore(home.models_dir)
+    store = GlobalModelCatalog(home.models_dir)
     await store.open()
     try:
         return await chat_bootstrap_exists(store)
@@ -72,9 +86,9 @@ async def inspect_chat_bootstrap(home: AgentHome) -> bool:
 
 async def persist_chat_bootstrap(
     home: AgentHome,
-    values: tuple[str, str, str],
+    values: tuple[str, str, str, str],
 ) -> int:
-    store = YAMLModelStore(home.models_dir)
+    store = GlobalModelCatalog(home.models_dir)
     await store.open()
     try:
         if await chat_bootstrap_exists(store):
@@ -83,19 +97,17 @@ async def persist_chat_bootstrap(
                 file=sys.stderr,
             )
             return 1
-        provider_id, base_url, api_key = values
+        provider_id, base_url, model, api_key = values
         try:
-            await store.create_provider(
-                ProviderConfig(
-                    id=provider_id,
-                    name=provider_id,
-                    protocol="openai-compatible",
-                    base_url=base_url,
-                    api_key=api_key,
-                )
+            entry = await store.create(
+                provider_id=provider_id,
+                provider_label=provider_id,
+                base_url=base_url,
+                api_key=api_key,
+                model=model,
             )
         except ValueError as exc:
-            if str(exc).startswith("record already exists:"):
+            if "already exists" in str(exc):
                 print(
                     "Chat model is already configured; use the Web Console to change it.",
                     file=sys.stderr,
@@ -108,7 +120,7 @@ async def persist_chat_bootstrap(
             return 1
     finally:
         await store.close()
-    emit({"provider_id": provider_id, "configured": True})
+    emit(_public(entry))
     return 0
 
 

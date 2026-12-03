@@ -212,21 +212,10 @@ async def test_mcp_tool_selector_is_rejected_and_the_server_is_selectable(
 
     monkeypatch.setattr(MCPClient, "list_tools", weather_tools)
     async with _api(tmp_path) as (client, _runtime_instance):
-        assert (
-            await client.post(
-                "/api/v1/providers",
-                json={
-                    "id": "bound",
-                    "base_url": "https://model.test/v1",
-                    "api_key": "secret",
-                },
-            )
-        ).status_code == 201
         rejected = await client.post(
             "/api/v1/agents",
             json={
                 "name": "MCP Tool Agent",
-                "model": {"provider": "bound", "name": "chat"},
                 "tools": ["mcp.weather/forecast"],
             },
         )
@@ -234,7 +223,6 @@ async def test_mcp_tool_selector_is_rejected_and_the_server_is_selectable(
             "/api/v1/agents",
             json={
                 "name": "MCP Server Agent",
-                "model": {"provider": "bound", "name": "chat"},
                 "mcps": ["mcp.weather"],
             },
         )
@@ -785,21 +773,10 @@ async def test_referenced_mcp_server_is_retained_in_agent_after_delete(
                 json={"name": "Bound MCP", "command": "fake"},
             )
         ).status_code == 201
-        assert (
-            await client.post(
-                "/api/v1/providers",
-                json={
-                    "id": "bound",
-                    "base_url": "https://model.test/v1",
-                    "api_key": "secret",
-                },
-            )
-        ).status_code == 201
         created = await client.post(
             "/api/v1/agents",
             json={
                 "name": "MCP Agent",
-                "model": {"provider": "bound", "name": "chat"},
                 "mcps": ["mcp.bound-mcp"],
             },
         )

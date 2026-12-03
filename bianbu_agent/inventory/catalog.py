@@ -30,6 +30,7 @@ class CapabilityCatalog:
     skills: Mapping[str, SkillContribution]
     sources: Mapping[tuple[CapabilityKind, str], CapabilitySource]
     inventory_revision: int
+    attachment_skills: Mapping[str, SkillContribution] = field(default_factory=dict)
     plugin_sources: Mapping[str, CapabilitySource] = field(default_factory=dict)
     mcp_sources: Mapping[str, CapabilitySource] = field(default_factory=dict)
     #: Capabilities that belong to one Agent package rather than the device.
@@ -41,6 +42,7 @@ class CapabilityCatalog:
     def __post_init__(self) -> None:
         object.__setattr__(self, "tools", MappingProxyType(dict(self.tools)))
         object.__setattr__(self, "skills", MappingProxyType(dict(self.skills)))
+        object.__setattr__(self, "attachment_skills", MappingProxyType(dict(self.attachment_skills)))
         object.__setattr__(self, "sources", MappingProxyType(dict(self.sources)))
         object.__setattr__(
             self,
@@ -67,6 +69,7 @@ class PreparedCapabilityCatalog:
 
     skills: Mapping[str, SkillContribution]
     sources: Mapping[tuple[CapabilityKind, str], CapabilitySource]
+    attachment_skills: Mapping[str, SkillContribution]
     bundled_tools: Mapping[str, ToolContribution]
     bundled_sources: Mapping[tuple[CapabilityKind, str], CapabilitySource]
     inventory_revision: int
@@ -162,8 +165,29 @@ class CapabilityCatalogBuilder:
 
                 mcp_sources[runtime_mcp_id(item.source.capability_id)] = item.source
                 sources[(kind, item.source.capability_id)] = item.source
+        attachment_skills = {}
+        from bianbu_agent.plugins.manifest import load_installed_plugin_manifest, plugin_definition_path
+
+        for item in snapshot.items:
+            source = item.source
+            if (not item.attachment_only or source.kind is not CapabilityKind.PLUGIN
+                    or source.metadata.get("agent_private")):
+                continue
+            manifest = load_installed_plugin_manifest(source.root)
+            if (manifest.id != source.capability_id or manifest.version != source.version
+                    or plugin_definition_path(source.root).resolve() != source.manifest_path):
+                continue
+            # Read only the declared Skill files. Do not set up the Plugin or
+            # publish its Hooks, Tools or MCP servers to this generation.
+            for name in manifest.contributions.skills:
+                contribution = self._skill_loader.load(
+                    source.root / "skills" / name,
+                    origin=CapabilityOrigin.PLUGIN, plugin_id=manifest.id,
+                )
+                self._add(attachment_skills, f"{manifest.id}/{name}", contribution, "skill")
         return PreparedCapabilityCatalog(
             skills=skills,
+            attachment_skills=attachment_skills,
             sources=sources,
             bundled_tools=bundled_tools,
             bundled_sources=bundled_sources,
@@ -200,6 +224,7 @@ class CapabilityCatalogBuilder:
             },
             sources={key: sources[key] for key in sorted(sources, key=self._source_key)},
             inventory_revision=prepared.inventory_revision,
+            attachment_skills=prepared.attachment_skills,
             plugin_sources=prepared.plugin_sources,
             mcp_sources=prepared.mcp_sources,
             private_owners=prepared.private_owners,
@@ -208,7 +233,7 @@ class CapabilityCatalogBuilder:
     @staticmethod
     def verify_snapshot(snapshot: InventorySnapshot) -> None:
         for item in snapshot.items:
-            if not item.enabled:
+            if not (item.enabled or item.attachment_only):
                 continue
             if item.source.kind is CapabilityKind.TOOL:
                 continue

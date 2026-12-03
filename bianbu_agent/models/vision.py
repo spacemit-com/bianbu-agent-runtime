@@ -176,12 +176,22 @@ def resolve_image_model(
             return bound
     if not image_support(model).allows_attempt:
         return None
+    resolve_current_model = getattr(resolver, "resolve_current_model", None)
     resolve_agent_model = getattr(resolver, "resolve_agent_model", None)
-    if not callable(resolve_agent_model) or not provider or not model:
+    if not provider or not model:
+        if callable(resolve_current_model):
+            try:
+                return resolve_current_model()
+            except Exception:
+                return None
         return None
-    from bianbu_agent.agents import AgentModel
+    if callable(resolve_agent_model):
+        from bianbu_agent.agents import AgentModel
 
-    return resolve_agent_model(AgentModel(provider=provider, name=model))
+        return resolve_agent_model(AgentModel(provider=provider, name=model))
+    if callable(resolve_current_model):
+        return resolve_current_model()
+    return None
 
 
 def image_input_available(

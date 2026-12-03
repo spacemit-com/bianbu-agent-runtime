@@ -33,15 +33,9 @@ def securityd(monkeypatch):
 
 
 async def _expert(client, name: str) -> str:
-    provider = await client.post(
-        "/api/v1/providers",
-        json={"id": f"{name}-provider", "label": name,
-              "base_url": "https://model.test/v1", "api_key": "secret"},
-    )
-    assert provider.status_code == 201, provider.text
     created = await client.post(
         "/api/v1/agents",
-        json={"name": name, "model": {"provider": f"{name}-provider", "name": "model"}},
+        json={"name": name},
     )
     assert created.status_code == 201, created.text
     return created.json()["data"]["id"]

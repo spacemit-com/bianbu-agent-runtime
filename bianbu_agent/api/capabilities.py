@@ -53,7 +53,16 @@ def control_catalog_snapshot(
     preset_skills = set(runtime.config.presets.skills)
     mcps: list[str] = []
     mcp_servers: list[dict[str, object]] = []
-    private = _private_resources(runtime, agent_id)
+    try:
+        private = _private_resources(runtime, agent_id)
+    except ValueError as exc:
+        # One unreadable Power must not take the whole Expert list down: report
+        # the Agent without its private tree and keep the rest of the catalog
+        # usable, which is what the console needs to show anything at all.
+        logger.warning(
+            "Agent %s has unreadable private capabilities: %s", agent_id, exc
+        )
+        private = None
     snapshot = _inventory_snapshot(runtime.config, private=private)
     private_items = tuple(getattr(private, "items", ()))
     private_ids = {
@@ -170,6 +179,12 @@ def control_catalog_snapshot(
             continue
         if source.kind is not CapabilityKind.MCP:
             continue
+        if source.metadata.get("agent_private"):
+            # An MCP that belongs to one Expert package is part of that Expert,
+            # not a device-wide server.  Keep it out of the public MCP catalog
+            # the MCP page and the Expert editor both read.
+            mcps.append(source.capability_id)
+            continue
         descriptor = _read_mcp_descriptor(source.manifest_path)
         mcps.append(source.capability_id)
         mcp_servers.append({
@@ -191,11 +206,10 @@ def control_catalog_snapshot(
             "removable": (
                 source.plugin_id is None
                 and not source.metadata.get("system_managed", False)
-                and not source.metadata.get("agent_private")
             ),
             "health_checked_at": None,
-            "private": bool(source.metadata.get("agent_private")),
-            "owner_agent_id": str(source.metadata.get("owner_agent_id") or "") or None,
+            "private": False,
+            "owner_agent_id": None,
         })
     # Worker ToolDirectoryCatalog loads builtins directly, independently of
     # the installed-capability inventory. Mirror that discovery using inspect

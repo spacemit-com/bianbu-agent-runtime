@@ -179,6 +179,12 @@ def test_apm_submitted_mcp_and_plugin_subresources_are_discovered(
     assert (CapabilityKind.MCP, "filesystem") in present
     assert (CapabilityKind.PLUGIN, "demo-plugin") in present
 
+    # The recorded digest has to be the one the catalog recomputes, otherwise
+    # starting the Runtime fails with "content digest does not match".
+    from bianbu_agent.inventory.catalog import CapabilityCatalogBuilder
+
+    CapabilityCatalogBuilder.verify_snapshot(snapshot)
+
 
 def test_private_trees_reject_symlinks(tmp_path: Path) -> None:
     root = _agent(tmp_path, "com.bianbu.private")

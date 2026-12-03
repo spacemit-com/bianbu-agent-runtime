@@ -665,10 +665,7 @@ async def create_session(payload: SessionCreateRequest, request: Request) -> JSO
     # Prepare only the selected expert while the user composes the first input.
     # The pool coalesces concurrent sessions and keeps creation non-blocking.
     warm = getattr(getattr(runtime, "worker_supervisor", None), "warm_agent", None)
-    if callable(warm) and (
-        isinstance(agent.model, AgentModel)
-        or getattr(runtime, "has_default_model", False)
-    ):
+    if callable(warm) and await runtime.model_configs.current_model() is not None:
         warm(session.agent_id)
     return success(session_view(session, runtime=runtime), status_code=201)
 
@@ -730,15 +727,10 @@ async def prompt_session(
     # declaration.  Restore it before the Run so the DLP Hook does not reject
     # the prompt with "agent ... 未注册".
     await runtime.ensure_logical_agent_registered(agent.id)
-    if not isinstance(agent.model, AgentModel) and not getattr(runtime, "has_default_model", False):
-        raise HTTPException(
-            status_code=409,
-            detail={
-                "code": "agent_model_required",
-                "message": "当前专家尚未配置模型，请先为该专家选择服务商和模型。",
-                "details": {"agent_id": agent.id},
-            },
-        )
+    # Do not reject a prompt just because no global model is selected.  The
+    # BEFORE_RUN Hooks of the built-in Expert answer local device commands
+    # (for example "open the browser") through Bibit Intent; only a Run that
+    # actually reaches the model reports global_model_required.
     try:
         result = await request.app.state.session_input_broker.prompt(
             session_id,

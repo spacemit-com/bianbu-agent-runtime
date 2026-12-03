@@ -69,12 +69,14 @@ class SkillVersions:
                 stream.close()
 
     def freeze(self, generation):
-        if not generation.skills:
+        catalog = generation.capability_catalog
+        attachments = catalog.attachment_skills if catalog is not None else {}
+        if not (generation.skills or attachments):
             return generation
         directory = self._reserve()
         replacements = {}
         try:
-            for index, skill in enumerate(generation.skills.values()):
+            for index, skill in enumerate((*generation.skills.values(), *attachments.values())):
                 manifest = skill.spec.metadata.get("manifest_path")
                 if not manifest:
                     continue
@@ -99,7 +101,11 @@ class SkillVersions:
                 return replacements.get(id(skill), skill)
             catalog = generation.capability_catalog
             if catalog is not None:
-                catalog = replace(catalog, skills={key: frozen(value) for key, value in catalog.skills.items()})
+                catalog = replace(
+                    catalog,
+                    skills={key: frozen(value) for key, value in catalog.skills.items()},
+                    attachment_skills={key: frozen(value) for key, value in attachments.items()},
+                )
             plugins = {
                 key: replace(value, contributions=replace(
                     value.contributions, skills=tuple(frozen(skill) for skill in value.contributions.skills),

@@ -13,6 +13,7 @@ from starlette.responses import PlainTextResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from bianbu_agent.errors import (
+    ActiveModelInUseError,
     ModelRecordIntegrityError,
     ModelRecordRollbackError,
     ProviderInUseError,
@@ -99,6 +100,10 @@ def install_error_handlers(app: FastAPI) -> None:
             request,
             _error_response(409, "model_integrity_conflict", str(exc)),
         )
+
+    @app.exception_handler(ActiveModelInUseError)
+    async def active_model_in_use(_: Request, exc: ActiveModelInUseError) -> JSONResponse:
+        return _error_response(409, "active_model_in_use", str(exc))
 
     @app.exception_handler(ModelRecordRollbackError)
     async def model_rollback_error(

@@ -6,6 +6,7 @@ import pytest
 from bianbu_agent.home import AgentHome
 from bianbu_agent.plugins import PluginInstaller
 from bianbu_agent.skills.manager import SkillPackageManager
+from tests.expert_resource_paths import starter_plugin
 
 
 @pytest.fixture
@@ -19,7 +20,7 @@ def layers(tmp_path, monkeypatch):
 
 def test_packaged_plugin_loads_without_copy_and_user_override_wins(layers):
     system, home = layers
-    source = Path(__file__).resolve().parents[2] / 'resources/plugins/bianbu.security'
+    source = starter_plugin("bianbu.security")
     packaged = system / 'plugins/bianbu.security'
     shutil.copytree(source, packaged)
     manager = PluginInstaller(home)

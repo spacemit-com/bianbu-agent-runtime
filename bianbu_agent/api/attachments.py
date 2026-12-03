@@ -77,8 +77,13 @@ async def _selected_model(runtime, session_id: str) -> AgentModel | None:
         agent = await runtime.agents.get(session.agent_id)
     except (KeyError, FileNotFoundError):
         return None
-    selected = getattr(agent, "model", None)
-    return selected if isinstance(selected, AgentModel) else None
+    from bianbu_agent.models.catalog import GlobalModelCatalog
+
+    try:
+        selected = GlobalModelCatalog(runtime.home.models_dir).resolve_current()
+    except Exception:
+        return None
+    return AgentModel(selected.provider_id, selected.model)
 
 
 async def session_image_support_state(runtime, session_id: str) -> ImageSupport:

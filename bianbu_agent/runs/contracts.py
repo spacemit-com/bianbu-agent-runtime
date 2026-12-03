@@ -243,6 +243,12 @@ def encode_error(error: RunError) -> dict[str, object]:
 
 
 def decode_result(payload: Mapping[str, object]) -> RunResult:
+    status = str(payload["status"])
+    metadata = payload.get("metadata", {})
+    if (status == "succeeded" and isinstance(metadata, Mapping)
+            and metadata.get("device_action") == "reboot"
+            and metadata.get("action_status") == "accepted"):
+        status = "completed"
     error_payload = payload.get("error")
     usage_payload = payload.get("usage")
     # Worker 是不可信输入的一侧：只有明确的布尔才当作判定，其余（缺失、字符串、
@@ -262,7 +268,7 @@ def decode_result(payload: Mapping[str, object]) -> RunResult:
     )
     return RunResult(
         request_id=str(payload["request_id"]),
-        status=str(payload["status"]),
+        status=status,
         content=str(payload.get("content", "")),
         usage=(
             Usage(

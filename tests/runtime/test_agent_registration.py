@@ -14,6 +14,7 @@ from bianbu_agent import (
 )
 from bianbu_agent.agents.manager import AgentManager
 from bianbu_agent.security.agent_registration import logical_agent_capabilities
+from bianbu_agent.inventory import CapabilityKind, InventorySnapshot
 
 
 class _Client:
@@ -57,6 +58,41 @@ def _runtime(
     return runtime
 
 
+def test_registration_specs_are_materialized_with_private_plugins(tmp_path, monkeypatch):
+    """A packaged security Plugin must opt the starter into registration."""
+
+    monkeypatch.setenv("BIANBU_SECURITY", "1")
+    monkeypatch.setenv("BIANBU_SECURITYD_HOME", "/tmp/securityd")
+    client = _Client()
+    runtime = _runtime(tmp_path, client)
+    spec = AgentSpec(id="researcher", name="Researcher")
+    generation = SimpleNamespace(
+        tools={"search": SimpleNamespace(plugin_id=None, spec=SimpleNamespace(metadata={}))},
+        skills={},
+        plugins={"bianbu.security": object()},
+        mcps={},
+        hooks={},
+        mcp_tools={},
+        capability_catalog=SimpleNamespace(
+            private_owners={(CapabilityKind.PLUGIN, "bianbu.security"): spec.id},
+            plugin_sources={},
+            mcp_sources={},
+        ),
+    )
+    runtime._generation = lambda: generation
+    runtime.agents = AgentManager(
+        store=InMemoryAgentRegistry((spec,)),
+        model_registry=runtime._models,
+        generation_provider=lambda: generation,
+    )
+
+    import asyncio
+
+    resolved = asyncio.run(runtime.agents.materialize(spec.id, generation))
+
+    assert resolved.plugins == ("bianbu.security",)
+
+
 @pytest.mark.asyncio
 async def test_worker_does_not_own_logical_agent_security_registration(
     tmp_path, monkeypatch
@@ -84,6 +120,16 @@ async def test_production_agent_uses_direct_registration_with_runtime_capabiliti
     runtime = _runtime(tmp_path, client, role="control")
 
     manifest = AgentManifest.from_path(Path(__file__).parents[2] / "resources/agents/com.bianbu.627d97ad908c/agent.yaml")
+    manifest = AgentManifest(
+        schema_version=manifest.schema_version,
+        version=manifest.version,
+        spec=AgentSpec(
+            id=manifest.spec.id,
+            name=manifest.spec.name,
+            tools=manifest.spec.tools,
+            plugins=("bianbu.security",),
+        ),
+    )
 
     await runtime.register_logical_agent(manifest.spec)
 

@@ -66,6 +66,15 @@ _SIDE_EFFECT_GUARD = """## 设备操作结果的真实性约束（必须遵守�
 close_app / close_apps / open_file / pkg_install 等端侧工具完成设备操作。
 打开本地文件或文档（尤其是 file_search 返回路径后）必须使用 open_file(path)；
 不要用 terminal 直接运行 libreoffice/xdg-open，也不要为了打开文档调用 launch_app。"""
+_CREDENTIAL_SAFETY_GUARD = """## 凭据与提权安全约束（必须遵守）
+不要向用户索要、回显或让用户在聊天消息中发送密码、sudo 密码、API key、令牌或私钥。
+需要提权时，只能调用已注册的安全授权工具或引导用户使用可信的系统授权窗口；
+没有可用授权入口时，说明需要用户在本机手动完成，不要继续执行写操作。
+不要把“请提供 sudo 密码”作为下一步建议。"""
+_NETWORK_DIAGNOSTIC_GUARD = """## 网络诊断结论约束（必须遵守）
+把端侧工具返回的内容分成“已观测事实”和“待验证假设”。只能把 ping、路由、网卡状态、云端连通性等工具明确返回的结果写成事实；
+省电模式、信号质量、运营商、DNS 或服务端故障只能写成“可能原因”，除非本轮有对应的直接证据。不要声称已经定位根因，也不要把
+关闭省电、修改网络配置或其他写操作当成已经验证的修复方案。需要进一步验证时，明确说明验证方法，并优先建议只读检查。"""
 _SIDE_EFFECT_INTENT = re.compile(
     r"打开|启动|运行|开启|关闭|退出|停止|结束|安装|卸载|重装|装一下"
     r"|\b(?:open|launch|start|close|quit|install|uninstall)\b",
@@ -80,6 +89,22 @@ def _side_effect_sections(request: str) -> tuple[str, ...]:
     return (_SIDE_EFFECT_GUARD,)
 
 
+def _credential_safety_sections(request: str) -> tuple[str, ...]:
+    if re.search(r"密码|口令|sudo|提权|password|passphrase|api[ _-]?key|token|secret", request or "", re.I):
+        return (_CREDENTIAL_SAFETY_GUARD,)
+    return ()
+
+
+def _network_diagnostic_sections(request: str) -> tuple[str, ...]:
+    if re.search(r"网络|网速|网卡|wifi|wi-fi|无线|有线|network|internet", request or "", re.I) and re.search(
+        r"诊断|分析|排查|变慢|慢|故障|不稳定|断开|diagnos|troubleshoot|slow|unstable",
+        request or "",
+        re.I,
+    ):
+        return (_NETWORK_DIAGNOSTIC_GUARD,)
+    return ()
+
+
 def _cloud_patch(request: str, metadata: dict[str, object], *, unconfirmed: bool = False) -> dict:
     """交还 Runtime 模型时的上下文：只带通用约束，不做路由判断。"""
     guidance = _terminal_query_context(request) or _TERMINAL_CONTEXT_REPLY.fullmatch(request.strip())
@@ -89,6 +114,8 @@ def _cloud_patch(request: str, metadata: dict[str, object], *, unconfirmed: bool
     if guidance:
         sections.append(_TERMINAL_QUERY_GUIDANCE)
     sections.extend(_side_effect_sections(request))
+    sections.extend(_credential_safety_sections(request))
+    sections.extend(_network_diagnostic_sections(request))
     return dict(
         context_sections=tuple(sections),
         metadata=metadata,

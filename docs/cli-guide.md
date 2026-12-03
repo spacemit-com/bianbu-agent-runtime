@@ -67,7 +67,7 @@ Hook 属于 Plugin，不需要也不可能在 Agent 上单独声明。
 
 ### Skill 与 Plugin
 
-Tool 已经内置在 Runtime 代码里，不再支持安装：需要扩展能力时使用 MCP。
+Tool 内置在 Runtime 代码里，不能单独安装；需要扩展能力时使用 MCP。
 
 ```bash
 bianbu-agent skill install /路径/example.skill
@@ -90,7 +90,7 @@ Hook 必须随 Plugin 安装，使用 `hooks/<id>/hook.json` 声明事件和命�
 `plugin.yaml` 是插件唯一的清单，只写身份：`schema_version: 1`、`name`（小写标识符，
 建议带命名空间点号，必须等于包目录名）、PEP 440 `version`、可选的 `description`/
 `dependencies`/`config_schema`/`entrypoint`。插件提供什么能力由包内目录决定
-（`tools/`、`skills/`、`hooks/`、`mcps/`），清单里不再有 `sdk_version`、
+（`tools/`、`skills/`、`hooks/`、`mcps/`），清单里没有 `sdk_version`、
 `permissions`、`contributions`。契约见 `plugin.yaml` 契约规范。
 其他 Agent 的清单（`apc-plugin.json`、`.claude-plugin/` 等）不属于本契约，留在包内会被
 拒绝。
@@ -133,7 +133,7 @@ bianbu-agent mcp remove filesystem
 并写入 `~/.hermes/.env` 的 `MCP_<NAME>_API_KEY`；MCP 配置只保存环境变量引用。
 `login` 强制授权，`reauth --all` 可批量续期；授权流程本身不下载依赖、不启动 MCP 进程。
 `get/remove` 接受短名称或完整 ID。独立 MCP 就是一个 `mcps/<id>/mcp.json` 文件，直接用编辑器
-落盘即可；面向人的 `mcp show`/`verify` 已删除。
+落盘即可；`mcp` 没有 `show`/`verify`：查看用 `get`，校验由 Runtime 在后台完成。
 
 `add` 只做登记：写声明、装包、退出，不下载依赖也不启动 MCP 进程。AgentHub（APM）
 调用 agent CLI 有 30s 硬超时，而首次固化 `npx` 依赖（例如 `bilibili-mcp-js` 的 116MB
@@ -146,11 +146,11 @@ bianbu-agent mcp remove filesystem
 - 真正把声明变成可启动服务的是 Runtime：Worker 每次启动都会为目录里已安装的 MCP
   （不必先被某个专家选中）在后台准备，`npx <包> [参数...]` 声明会在这时用
   `npm install` 落到
-  `<data_dir>/mcp-runtime/<id>`（已装好的树直接复用，不再重复 npm），随后启动一次并列出
+  `<data_dir>/mcp-runtime/<id>`（已装好的树直接复用，不重复执行 npm），随后启动一次并列出
   工具，成功后重新发布 Generation，工具才出现在专家里。
 - 准备中的 MCP 在 Console/API 里是 `preparing`，失败是 `unhealthy` 且 `detail` 给出原因；
-  失败只影响这一台 MCP，不再让安装失败，也不再让设备卡在待恢复的安装事务上。
-- `--no-verify` 仅为兼容保留（安装不再做启动探测，验证统一由 Runtime 在后台完成）。
+  失败只影响这一台 MCP：安装仍会成功，设备也不会停在待恢复的安装事务上。
+- `--no-verify` 不改变行为：安装不做启动探测，验证统一由 Runtime 在后台完成。
 - `--upgrade` 覆盖同名 MCP；不加时重复 add 会报 `already exists`。
 - `timeout_seconds`（30s）是单次工具调用预算，`startup_timeout_seconds`（120s）是启动与
   握手预算；后台准备不受这两个数字限制。
@@ -169,15 +169,16 @@ ID。删掉这个动词会让设备上所有来自 AgentHub 的 MCP 安装失败
 ```bash
 bianbu-agent model bootstrap-chat
 bianbu-agent model list
-bianbu-agent model create local openai-compatible example-model --base-url http://127.0.0.1:8000/v1
-bianbu-agent model show local
-bianbu-agent model remove local
+bianbu-agent model create local local example-model --base-url http://127.0.0.1:8000/v1 --api-key sk-...
+bianbu-agent model activate local__example-model
+bianbu-agent model show local__example-model
+bianbu-agent model remove local__example-model
 ```
 
-`bootstrap-chat` 在终端交互填写 Provider ID、Base URL 和 API Key，并保存到模型目录。
-它不探测模型服务；已配置 Provider 时立即退出，非交互终端返回错误。
-`create/show/list/remove` 操作模型 YAML 文件，输出隐藏凭据；本地 Provider 主机白名单校验继续生效。
-Agent 使用的具体模型选择仍由 `agent create --provider ... --model ... --effort ...` 写入专家声明。
+`bootstrap-chat` 在终端交互填写 Provider ID、Base URL、模型名和 API Key，并创建首个全局模型。
+它不探测模型服务；已有当前模型时立即退出，非交互终端返回错误。模型创建后不可修改，需要更换时删除后重新添加。
+`create/show/list/remove/activate` 操作 `models/index.yaml` 和 `models/entries/*.yaml`，输出隐藏凭据；本地 Provider 主机白名单校验继续生效。
+专家记录可以不带模型选择，此时使用 `activate` 选中的当前模型；固定了 `provider`/`name` 的记录按该 pair 解析。`agent create` 要求 `--provider`/`--model`，写入的就是这对固定选择。
 
 ### Session
 
@@ -194,9 +195,7 @@ bianbu-agent session remove session-001
 ## 响应时间与生效范围
 
 帮助、查询、增删和包管理均无模型或 Worker 启动开销。小型资源的耗时主要来自 Python 启动和本地文件读写。
-在 K3（riscv64、Python 3.14.4）上用小型临时资源测量，3 轮独立进程调用的各资源命令中位耗时为 **643–940 ms**，
-各级帮助的总体中位耗时约 **302 ms**。测量涵盖表中全部子命令；`bootstrap-chat` 测的是非交互终端立即返回，
-不包含用户输入或服务启动时间。这些数据包含每次启动独立 Python 进程的开销。
+在 K3（riscv64、Python 3.14.4）上，小型资源命令的中位响应时间约为 643–940 ms，各级帮助约为 302 ms，均包含每次独立 Python 进程的启动开销。
 
 `bootstrap-chat` 等待用户输入的时间，以及大包复制、摘要校验、大量资源列表和文件锁等待时间，随实际输入和存储状态变化。
 
@@ -216,10 +215,10 @@ sudo systemctl restart bianbu-agent-runtime@bianbu.service
 sudo systemctl stop bianbu-agent-runtime@bianbu.service
 ```
 
-`serve`、`serve --role control`、全局 `--role control` 以及内部 `worker` 参数保留。
-兼容已有启动脚本，指定 `--config` 而省略子命令仍启动控制面；日常使用建议明确写 `serve`。
+`serve`、`serve --role control`、全局 `--role control` 以及内部 `worker` 参数都可用。
+指定 `--config` 而省略子命令时仍启动控制面；日常使用建议明确写 `serve`。
 `worker` 和 `--role agent-worker` 由服务管理，不用于资源维护。服务启动和模型执行不属于资源命令的快速响应路径。
 
-已删除顶层 `init`、`check`、`build`、`install`、`run`、`stop`、`logs`、`status`、`uninstall`、
-`config`、`process`。资源子命令（例如 `skill install`）继续保留。
+顶层不提供 `init`、`check`、`build`、`install`、`run`、`stop`、`logs`、`status`、`uninstall`、
+`config`、`process`。资源子命令（例如 `skill install`）照常使用。
 服务管理使用 systemctl/journalctl；资源管理使用上表命令。

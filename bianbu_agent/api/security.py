@@ -435,10 +435,12 @@ def _invoke_sync(operation: str, p: dict[str, Any]) -> Any:
         return sc.get_syscall_policy(aid, resolved)
     if operation in {"syscall-policy.agent.update.v1",
                      "syscall-policy.agent.reset.v1"}:
-        current = sc.get_security_permissions(aid)
-        if current.get("syscall_managed") is False:
-            raise ValueError(
-                "该 Agent 的系统调用边界不由 securityd 接管，保存不会生效。")
+        policy = getattr(sc, "get_syscall_policy", None)
+        if callable(policy):
+            current = policy(aid, resolved)
+            if isinstance(current, Mapping) and current.get("syscall_managed") is False:
+                raise ValueError(
+                    "该 Agent 的系统调用边界不由 securityd 接管，保存不会生效。")
     if operation == "syscall-policy.agent.update.v1":
         return sc.set_agent_syscall_policy(aid, resolved, list(p.get("additions", [])))
     if operation == "syscall-policy.agent.reset.v1":

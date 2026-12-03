@@ -1,0 +1,10 @@
+# 一个文件对应一个不可编辑的模型；文件名和 id 使用 provider_id__model 唯一键。
+# 每个模型文件自带服务商连接信息和凭据，不依赖单独的服务商配置。
+schema_version: 1
+id: deepseek__deepseek-chat
+provider_id: deepseek
+provider_label: DeepSeek
+protocol: openai-compatible
+base_url: https://api.deepseek.com/v1
+api_key: sk-example-deepseek
+model: deepseek-chat

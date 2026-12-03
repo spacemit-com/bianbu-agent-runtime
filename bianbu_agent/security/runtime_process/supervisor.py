@@ -1434,6 +1434,8 @@ class ControlRunManager:
                         )
             flush_session = getattr(self._store, "flush_session", None)
             async def event(message: Mapping[str, Any]) -> None:
+                if handle._finished.is_set():
+                    return
                 kind = message.get("type")
                 if kind == "run.accepted":
                     self._accepted.add(handle.request_id)
@@ -1446,6 +1448,21 @@ class ControlRunManager:
                         dict(raw.get("payload") or {}),
                     )
                     await handle.publish(run_event)
+                    if run_event.kind == "tool_end" and run_event.payload.get("status") != "error":
+                        from bianbu_agent.runs.device_action import accepted_reboot_message
+
+                        accepted = accepted_reboot_message(
+                            str(run_event.payload.get("name") or ""),
+                            run_event.payload.get("result"),
+                        )
+                        if accepted:
+                            await handle.publish(RunEvent("token", {"text": accepted}))
+                            await handle.finish(RunResult(
+                                request_id=handle.request_id,
+                                status="completed",
+                                content=accepted,
+                                metadata={"device_action": "reboot", "action_status": "accepted"},
+                            ))
                     if callable(flush_session) and run_event.kind in {
                         "tool_start", "tool_end",
                     }:

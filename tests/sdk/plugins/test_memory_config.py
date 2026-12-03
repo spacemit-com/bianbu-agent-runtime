@@ -3,7 +3,9 @@ from __future__ import annotations
 from pathlib import Path
 import sys
 
-ROOT = Path(__file__).resolve().parents[3] / 'resources/plugins/bianbu.memory'
+from tests.expert_resource_paths import starter_plugin
+
+ROOT = starter_plugin("bianbu.memory")
 
 
 def test_memory_manifest_retains_hooks_and_one_mcp():

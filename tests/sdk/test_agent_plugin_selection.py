@@ -124,18 +124,13 @@ async def test_manifest_without_plugin_selection_keeps_plugin_members_out():
 
 
 def test_packaged_expert_does_not_name_members_of_its_own_plugins():
-    """A selected Plugin already brings its MCP servers, Skills and Tools.
-
-    Naming them a second time in `mcps:` (or `skills:`/`tools:`) is the same
-    declaration twice, which is how the packaged Expert ended up listing the
-    Bibit Intent and memory servers while selecting the Plugins that own them.
-    """
+    """Private Plugins already bring their MCP servers, Skills and Tools."""
 
     spec = AgentManifest.from_path(
         Path(__file__).parents[2] / "resources" / "agents" / "com.bianbu.627d97ad908c" / "agent.yaml"
     ).spec
     selected_plugins = set(spec.plugins)
-    assert selected_plugins and "*" not in selected_plugins
+    assert selected_plugins == set()
     for selector in (*spec.mcps, *spec.skills, *spec.tools):
         owner = selector.split("/", 1)[0] if "/" in selector else selector
         assert owner not in selected_plugins, (

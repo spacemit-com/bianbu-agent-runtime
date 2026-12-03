@@ -608,6 +608,73 @@ async def test_control_lists_installed_mcp_without_a_worker(tmp_path: Path) -> N
 
 
 @pytest.mark.asyncio
+async def test_control_mcp_catalog_never_lists_private_expert_servers(
+    tmp_path: Path,
+) -> None:
+    """The MCP catalog is a public resource.
+
+    An Expert's private ``mcps/`` and its private Plugin members are part of
+    that Expert package and are materialized by the Runtime.  They are not
+    device-wide servers, so neither the MCP page nor the Expert editor may see
+    them as selectable MCPs.
+    """
+
+    home = tmp_path / "runtime"
+    public = home / "mcps" / "mcp.notes"
+    public.mkdir(parents=True)
+    (public / "mcp.json").write_text(
+        '{"display_name":"Notes","transport":"stdio","command":"notes-mcp"}',
+        encoding="utf-8",
+    )
+    expert = home / "agents" / "com.bianbu.aaaaaaaaaaaa"
+    private = expert / "mcps" / "private-helper"
+    private.mkdir(parents=True)
+    (private / "mcp.json").write_text(
+        '{"display_name":"Private helper","transport":"stdio","command":"helper"}',
+        encoding="utf-8",
+    )
+    plugin = expert / "plugins" / "private.intent"
+    nested = plugin / "mcps" / "private-tools"
+    nested.mkdir(parents=True)
+    (nested / "mcp.json").write_text(
+        '{"display_name":"Private tools","transport":"stdio","command":"tools"}',
+        encoding="utf-8",
+    )
+    (plugin / "plugin.yaml").write_text(
+        "schema_version: 1\nname: private.intent\nversion: 1.0.0\n"
+        "description: Private intent.\n",
+        encoding="utf-8",
+    )
+    (expert / "agent.yaml").write_text(
+        "schema_version: 2\nagent:\n  id: com.bianbu.aaaaaaaaaaaa\n"
+        "  version: 1.0.0\n  name: Private Expert\n",
+        encoding="utf-8",
+    )
+    runtime = BianbuAgentRuntime(
+        config=RuntimeConfig(data_dir=home),
+        default_model=None,
+        agent_id="default",
+        role="control",
+    )
+    app = create_app(runtime, manage_lifespan=False)
+    try:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            public_view = await client.get("/api/v1/mcp-servers")
+            scoped_view = await client.get(
+                "/api/v1/mcp-servers",
+                params={"agent_id": "com.bianbu.aaaaaaaaaaaa"},
+            )
+    finally:
+        await runtime.close()
+
+    for response in (public_view, scoped_view):
+        assert response.status_code == 200, response.text
+        assert [item["id"] for item in response.json()["data"]] == ["mcp.notes"]
+
+
+@pytest.mark.asyncio
 async def test_control_installs_skill_without_starting_a_worker(tmp_path: Path) -> None:
     source = _skill(tmp_path / "source", "summarize")
     runtime = BianbuAgentRuntime(
@@ -836,13 +903,40 @@ async def test_skill_delete_keeps_agent_reference_and_removes_catalog_entry(
     assert catalog.json() == {"data": []}
     assert edited.status_code == 200, edited.text
     assert edited.json()["data"]["skills"] == ["summarize"]
-    # The retained reference is reported as a gap, not as a broken Agent: this
-    # Agent is unavailable only because the fixture gives it no model.
-    assert edited.json()["data"]["available"] is False
-    assert edited.json()["data"]["unavailable_reason"] == "agent_model_required"
+    # The retained reference is reported as a gap, not as a broken Agent: the
+    # fixture gives it no model, but local commands still run through Hooks.
+    assert edited.json()["data"]["available"] is True
+    assert edited.json()["data"]["unavailable_reason"] == ""
+    assert edited.json()["data"]["model_required"] is True
     assert edited.json()["data"]["missing_powers"] == ["skill:summarize"]
     assert rejected.status_code == 422
     assert retained.skills == ("summarize",)
+
+
+@pytest.mark.asyncio
+async def test_worker_can_attach_skill_without_activating_its_plugin(tmp_path):
+    from bianbu_agent.runs.manager import _with_selected_skills
+
+    registry = InMemoryAgentRegistry((AgentSpec(id="default", name="Default", skills=("*",)),))
+    runtime = BianbuAgentRuntime(
+        config=RuntimeConfig(data_dir=tmp_path / "runtime"),
+        default_model=object(), agent_id="default", agent_registry=registry,
+    )
+    runtime.plugins.install(_plugin(tmp_path / "source"))
+    try:
+        await runtime.start()
+        async with runtime.plugin_runtime.lease() as generation:
+            skill_id = "vendor.bundle/review"
+            assert "vendor.bundle" not in generation.plugins
+            agent = await runtime.agents.materialize("default", generation)
+            assert skill_id not in agent.skills
+            attached = _with_selected_skills(agent, generation, (skill_id,))
+            assert attached.requested_skills == (skill_id,)
+            assert attached.plugins == ()
+            pinned = generation.capability_catalog.attachment_skills[skill_id]
+            assert ".skill-versions" in pinned.spec.metadata["manifest_path"]
+    finally:
+        await runtime.close()
 
 
 @pytest.mark.asyncio

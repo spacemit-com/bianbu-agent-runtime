@@ -27,7 +27,7 @@ from bianbu_agent.capture.llm import (
     RETENTION_SECONDS,
 )
 from bianbu_agent.errors import ModelRecordIntegrityError, ModelRecordRollbackError
-from bianbu_agent.models import ModelConfig, ProviderConfig
+from bianbu_agent.models import ModelConfig
 from bianbu_agent.server.app import create_app
 
 
@@ -185,22 +185,12 @@ async def test_provider_capture_resources_persist_validate_preview_detail_and_cl
     tmp_path: Path,
 ) -> None:
     async with _operations_api(tmp_path) as (client, runtime):
-        await runtime.model_configs.upsert_provider(
-            ProviderConfig(
-                id="custom:capture",
-                name="Capture",
-                protocol="openai-compatible",
-                base_url="https://models.example.test/v1",
-                api_key="secret",
-            )
-        )
-        await runtime.model_configs.upsert_provider(
-            ProviderConfig(
-                id="custom:incomplete",
-                name="Incomplete",
-                protocol="openai-compatible",
-                base_url="https://models.example.test/v1",
-            )
+        capture_model = await runtime.model_configs.create(
+            provider_id="custom:capture",
+            provider_label="Capture",
+            base_url="https://models.example.test/v1",
+            api_key="secret",
+            model="test",
         )
         missing = await client.put(
             "/api/v1/provider-capture",
@@ -217,15 +207,15 @@ async def test_provider_capture_resources_persist_validate_preview_detail_and_cl
         )
         incomplete = await client.put(
             "/api/v1/provider-capture",
-            json={"provider_id": "custom:incomplete"},
+            json={"provider_id": "custom-incomplete__test"},
         )
         started = await client.put(
             "/api/v1/provider-capture",
-            json={"provider_id": "custom:capture"},
+            json={"provider_id": capture_model.id},
         )
         record_id = runtime.provider_capture_store.write(
             {
-                "provider_id": "custom:capture",
+                "provider_id": capture_model.id,
                 "model": "qwen",
                 "status": "success",
                     "http_request": {"body": {"messages": ["request body"]}},
@@ -246,7 +236,7 @@ async def test_provider_capture_resources_persist_validate_preview_detail_and_cl
         after_stop = await client.get("/api/v1/provider-capture")
         restarted_capture = await client.put(
             "/api/v1/provider-capture",
-            json={"provider_id": "custom:capture"},
+            json={"provider_id": capture_model.id},
         )
         cleared = await client.delete("/api/v1/provider-capture/records")
         stopped_again = await client.delete("/api/v1/provider-capture/target")
@@ -254,12 +244,12 @@ async def test_provider_capture_resources_persist_validate_preview_detail_and_cl
         assert missing.status_code == 404
         assert malformed.status_code == 422
         assert surrogate.status_code == 422
-        assert incomplete.status_code == 422
+        assert incomplete.status_code == 404
         assert invalid_detail.status_code == 422
         assert started.status_code == 200
-        assert started.json()["data"]["provider_id"] == "custom:capture"
+        assert started.json()["data"]["provider_id"] == capture_model.id
         data = collection.json()["data"]
-        assert data["provider_id"] == "custom:capture"
+        assert data["provider_id"] == capture_model.id
         assert data["limits"] == {
             "max_list_records": MAX_LIST_RECORDS,
             "max_preview_index_bytes": 64 * 1024,
@@ -281,8 +271,8 @@ async def test_provider_capture_resources_persist_validate_preview_detail_and_cl
         assert [item["id"] for item in after_stop.json()["data"]["records"]] == [
             record_id
         ]
-        assert restarted_capture.json()["data"]["provider_id"] == "custom:capture"
-        assert cleared.json()["data"]["provider_id"] == "custom:capture"
+        assert restarted_capture.json()["data"]["provider_id"] == capture_model.id
+        assert cleared.json()["data"]["provider_id"] == capture_model.id
         assert cleared.json()["data"]["records"] == []
         assert stopped_again.json()["data"]["provider_id"] is None
         for response in (
@@ -370,27 +360,17 @@ async def test_provider_capture_target_survives_runtime_restart_until_stopped(
     tmp_path: Path,
 ) -> None:
     async with _operations_api(tmp_path) as (client, runtime):
-        await runtime.model_configs.upsert_provider(
-            ProviderConfig(
-                id="openrouter",
-                name="OpenRouter",
-                protocol="openai-compatible",
-                base_url="https://openrouter.ai/api/v1",
-                api_key="secret",
-            )
+        first_model = await runtime.model_configs.create(
+            provider_id="openrouter", provider_label="OpenRouter",
+            base_url="https://openrouter.ai/api/v1", api_key="secret", model="test",
         )
-        await runtime.model_configs.upsert_provider(
-            ProviderConfig(
-                id="custom:switched",
-                name="Switched",
-                protocol="openai-compatible",
-                base_url="https://models.example.test/v1",
-                api_key="other-secret",
-            )
+        second_model = await runtime.model_configs.create(
+            provider_id="custom:switched", provider_label="Switched",
+            base_url="https://models.example.test/v1", api_key="other-secret", model="test",
         )
         response = await client.put(
             "/api/v1/provider-capture",
-            json={"provider_id": "openrouter"},
+            json={"provider_id": first_model.id},
         )
         assert response.status_code == 200
 
@@ -398,17 +378,17 @@ async def test_provider_capture_target_survives_runtime_restart_until_stopped(
         persisted = await client.get("/api/v1/provider-capture")
         switched = await client.put(
             "/api/v1/provider-capture",
-            json={"provider_id": "custom:switched"},
+            json={"provider_id": second_model.id},
         )
 
-    assert persisted.json()["data"]["provider_id"] == "openrouter"
-    assert switched.json()["data"]["provider_id"] == "custom:switched"
+    assert persisted.json()["data"]["provider_id"] == first_model.id
+    assert switched.json()["data"]["provider_id"] == second_model.id
 
     async with _operations_api(tmp_path) as (client, _runtime):
         persisted_switch = await client.get("/api/v1/provider-capture")
         stopped = await client.delete("/api/v1/provider-capture/target")
 
-    assert persisted_switch.json()["data"]["provider_id"] == "custom:switched"
+    assert persisted_switch.json()["data"]["provider_id"] == second_model.id
     assert stopped.json()["data"]["provider_id"] is None
 
 
@@ -417,26 +397,13 @@ async def test_provider_capture_rejects_non_provider_credential_record(
     tmp_path: Path,
 ) -> None:
     async with _operations_api(tmp_path) as (client, runtime):
-        await runtime.model_configs.create(
-            ModelConfig(
-                id="provider-decoy",
-                provider="decoy",
-                model="credential",
-                base_url="https://decoy.example.test/v1",
-                parameters={
-                    "record_kind": "not_a_provider",
-                    "api_key": "decoy-secret",
-                },
-            )
-        )
-
-        providers = await client.get("/api/v1/providers")
         selected = await client.put(
             "/api/v1/provider-capture",
-            json={"provider_id": "decoy"},
+            json={"provider_id": "decoy__test"},
         )
 
-        assert all(item["id"] != "decoy" for item in providers.json()["data"])
+        models = await client.get("/api/v1/models")
+        assert all(item["id"] != "decoy__test" for item in models.json()["data"])
         assert selected.status_code == 404
         assert selected.headers["cache-control"] == "no-store"
         assert runtime.provider_capture_store.target() is None
@@ -447,46 +414,29 @@ async def test_provider_capture_rejects_whitespace_only_provider_api_key(
     tmp_path: Path,
 ) -> None:
     async with _operations_api(tmp_path) as (client, runtime):
-        valid = await client.post(
-            "/api/v1/providers",
-            json={
-                "id": "openai",
-                "label": "OpenAI",
-                "base_url": "https://api.openai.com/v1",
-                "api_key": "valid-secret",
-            },
+        valid = await runtime.model_configs.create(
+            provider_id="openai", provider_label="OpenAI",
+            base_url="https://api.openai.com/v1", api_key="valid-secret", model="test",
         )
-        assert valid.status_code == 201
         selected = await client.put(
             "/api/v1/provider-capture",
-            json={"provider_id": "openai"},
+            json={"provider_id": valid.id},
         )
         assert selected.status_code == 200
 
-        whitespace = await client.post(
-            "/api/v1/providers",
-            json={
-                "id": "openrouter",
-                "label": "OpenRouter",
-                "base_url": "https://openrouter.ai/api/v1",
-                "api_key": " \t\n ",
-            },
+        whitespace = await runtime.model_configs.create(
+            provider_id="openrouter", provider_label="OpenRouter",
+            base_url="https://openrouter.ai/api/v1", api_key=" \t\n ", model="test",
         )
-        listed = await client.get("/api/v1/providers")
         rejected = await client.put(
             "/api/v1/provider-capture",
-            json={"provider_id": "openrouter"},
+            json={"provider_id": whitespace.id},
         )
 
-        assert whitespace.status_code == 201
-        stored_view = next(
-            item for item in listed.json()["data"] if item["id"] == "openrouter"
-        )
-        assert stored_view["configured"] is False
-        assert stored_view["api_key_masked"] == ""
+        assert whitespace.configured is False
         assert rejected.status_code == 422
         assert rejected.headers["cache-control"] == "no-store"
-        assert runtime.provider_capture_store.target() == "openai"
+        assert runtime.provider_capture_store.target() == valid.id
 
 
 @pytest.mark.asyncio
@@ -513,14 +463,9 @@ async def test_provider_capture_recovery_errors_are_not_cached(
     code: str,
 ) -> None:
     async with _operations_api(tmp_path) as (client, runtime):
-        await runtime.model_configs.upsert_provider(
-            ProviderConfig(
-                id="openrouter",
-                name="OpenRouter",
-                protocol="openai-compatible",
-                base_url="https://openrouter.ai/api/v1",
-                api_key="secret",
-            )
+        await runtime.model_configs.create(
+            provider_id="openrouter", provider_label="OpenRouter",
+            base_url="https://openrouter.ai/api/v1", api_key="secret", model="test",
         )
 
         async def failed_catalog() -> list[ModelConfig]:

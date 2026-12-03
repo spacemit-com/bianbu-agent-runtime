@@ -6,6 +6,8 @@ import sys
 from pathlib import Path
 
 import pytest
+from mcp.shared.exceptions import McpError
+from mcp.types import ErrorData
 from langchain_core.language_models.fake_chat_models import (
     FakeMessagesListChatModel,
 )
@@ -101,6 +103,52 @@ def _manifest(plugin_id: str = "acme.filesystem") -> PluginManifest:
         id=plugin_id,
         version="0.0.0",
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("owner,name,error,code", [
+    ("bianbu.bibit.intent", "net_trace", TimeoutError(), "tool_timeout"),
+    ("bianbu.bibit.intent", "net_trace", McpError(ErrorData(code=408, message="timeout")), "tool_timeout"),
+    ("bianbu.bibit.intent", "net_trace", McpError(ErrorData(code=-32603, message="internal")), "tool_error"),
+    ("other.plugin", "net_trace", TimeoutError(), "tool_timeout"),
+    ("bianbu.bibit.intent", "set_system_time", TimeoutError(), "tool_timeout"),
+    ("bianbu.bibit.intent", "net_trace", PermissionError(), "tool_error"),
+    ("acme.filesystem", "read_file", ConnectionResetError(), "tool_error"),
+])
+async def test_tool_failure_is_a_tool_result_not_a_run_failure(tmp_path, owner, name, error, code):
+    calls = []
+    async def call(*args, **kwargs):
+        calls.append(args)
+        raise error
+    plugin = MCPDirectoryPlugin(_manifest(), root=tmp_path, workspace=tmp_path, owner_plugin_id=owner)
+    contribution = plugin._tool_contribution(
+        SimpleNamespace(call_tool=call), MCPRemoteTool(name, name, "", {"type": "object"}), name,
+    )
+    result = await contribution.handler(ToolCallContext("run", "session", "agent"), {})
+    assert result.metadata["mcp_error"] is True
+    assert result.metadata["error_code"] == code
+    assert result.metadata["mcp_tool"] == f"{plugin.mcp_id}/{name}"
+    if owner == "bianbu.bibit.intent" and name == "net_trace" and code == "tool_timeout":
+        assert "保留其他工具" in result.content
+    elif code == "tool_timeout":
+        assert "超时" in result.content
+        assert "不要编造" in result.content
+    else:
+        assert "调用失败" in result.content
+        assert "不要编造" in result.content
+    assert len(calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_cancelled_tool_call_still_propagates(tmp_path):
+    async def call(*args, **kwargs):
+        raise asyncio.CancelledError()
+    plugin = MCPDirectoryPlugin(_manifest(), root=tmp_path, workspace=tmp_path)
+    contribution = plugin._tool_contribution(
+        SimpleNamespace(call_tool=call), MCPRemoteTool("net_trace", "net_trace", "", {"type": "object"}), "net_trace",
+    )
+    with pytest.raises(asyncio.CancelledError):
+        await contribution.handler(ToolCallContext("run", "session", "agent"), {})
 
 
 def _plugin_root(tmp_path: Path, document: dict[str, object] | None = None) -> Path:

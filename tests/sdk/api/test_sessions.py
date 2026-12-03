@@ -136,44 +136,36 @@ async def test_two_title_requests_produce_two_trajectory_units(
 
 
 @pytest.mark.asyncio
-async def test_prompt_model_less_agent_guides_user_to_configure_model(tmp_path: Path) -> None:
-    """Prompt admission fails before queuing work when the expert has no model."""
+async def test_prompt_model_less_agent_still_runs_hooks_before_failing(tmp_path: Path) -> None:
+    """A prompt is admitted without a model; the Run reports the missing model.
+
+    Local device commands are answered by BEFORE_RUN Hooks, so rejecting the
+    prompt at admission would make them impossible when no API Key is set.
+    """
 
     async with _api(tmp_path) as (client, runtime):
         runtime._models._default = None
+        (runtime.home.models_dir / "index.yaml").unlink(missing_ok=True)
         agent = await client.post("/api/v1/agents", json={"name": "Draft"})
         agent_id = agent.json()["data"]["id"]
-        warmed: list[str] = []
-        had_pool = hasattr(runtime, "worker_supervisor")
-        original_pool = getattr(runtime, "worker_supervisor", None)
-        runtime.worker_supervisor = type(
-            "RecordingPool",
-            (),
-            {"warm_agent": lambda _self, selected: warmed.append(selected)},
-        )()
-        try:
-            created = await client.post(
-                "/api/v1/sessions",
-                json={"id": "draft-session", "agent_id": agent_id},
-            )
-            response = await client.post(
-                "/api/v1/sessions/draft-session/prompt",
-                json={"message_id": "draft-message", "content": "你好"},
-            )
-        finally:
-            if had_pool:
-                runtime.worker_supervisor = original_pool
-            else:
-                del runtime.worker_supervisor
+        created = await client.post(
+            "/api/v1/sessions",
+            json={"id": "draft-session", "agent_id": agent_id},
+        )
+        response = await client.post(
+            "/api/v1/sessions/draft-session/prompt",
+            json={"message_id": "draft-message", "content": "你好"},
+        )
 
-    assert created.status_code == 201
-    assert warmed == []
-    assert response.status_code == 409
-    assert response.json()["error"] == {
-        "code": "agent_model_required",
-        "message": "当前专家尚未配置模型，请先为该专家选择服务商和模型。",
-        "details": {"agent_id": agent_id},
-    }
+        assert created.status_code == 201
+        assert response.status_code == 202
+        record = await _wait_for_run(
+            runtime, response.json()["data"]["run_id"], status="failed"
+        )
+
+    assert record.result is not None and record.result.error is not None
+    assert record.result.error.code == "global_model_required"
+    assert "API Key" in record.result.error.message
 
 
 @pytest.mark.asyncio

@@ -20,6 +20,7 @@ from bianbu_agent.server.development import (
     uninstall_development_agent, tail_development_operational_logs,
 )
 from bianbu_agent.models import ProviderConfig, YAMLModelStore
+from bianbu_agent.models.catalog import GlobalModelCatalog
 from bianbu_agent.sessions.stores.json import JSONSessionStore
 from bianbu_agent.sessions.log_store import SessionLogStore
 from bianbu_agent.inventory import CapabilityCatalogBuilder, InventorySnapshot
@@ -91,6 +92,13 @@ def test_hello_agent_sdk_workflow_completes_end_to_end(tmp_path: Path, monkeypat
                 id="rt24", name="Local acceptance provider", protocol="openai-compatible",
                 base_url=f"http://127.0.0.1:{provider.server_port}/v1", api_key="local-test-only",
             ))
+            catalog = GlobalModelCatalog(project / ".bianbu-agent-data" / "models")
+            await catalog.open()
+            await catalog.create(
+                provider_id="rt24", provider_label="RT24",
+                base_url=f"http://127.0.0.1:{provider.server_port}/v1",
+                api_key="local-test-only", model="rt24",
+            )
         finally:
             await store.close()
 

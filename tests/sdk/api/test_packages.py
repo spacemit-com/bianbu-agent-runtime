@@ -107,6 +107,38 @@ async def test_typed_package_dispatch_installs_inspects_verifies_and_deletes_eac
 
 
 @pytest.mark.asyncio
+async def test_installing_an_agent_package_revives_a_retired_worker(
+    tmp_path: Path,
+) -> None:
+    """A reinstalled Expert must be runnable without restarting the Runtime.
+
+    Deleting an Agent records its ID as retired, and the supervisor refuses a
+    retired ID forever after. Creating an Agent through POST /api/v1/agents
+    clears that, but installing a package did not, so the first prompt of a
+    reinstalled Expert failed with "Agent Worker was deleted" until the Runtime
+    was restarted.
+    """
+
+    from bianbu_agent.security.runtime_process.supervisor import AgentWorkerPool
+
+    source = _agent(tmp_path / "sources" / "agents")
+    async with _api(tmp_path / "runtime") as (client, runtime):
+        pool = AgentWorkerPool(runtime.config)
+        runtime.worker_supervisor = pool
+        # The ID is retired as if this Expert had been deleted before.
+        pool._retired_agents.add("writer")
+
+        installed = await client.post(
+            "/api/v1/packages/agent", json={"source": str(source)}
+        )
+
+        assert installed.status_code == 201, installed.text
+        assert "writer" not in pool._retired_agents
+        # And the supervisor now hands out a Worker for it instead of refusing.
+        assert pool.for_agent("writer") is not None
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("kind", "source_factory", "catalog_name", "capability_id"),
     (
@@ -387,19 +419,8 @@ async def test_referenced_dynamic_capability_retains_or_rejects_by_kind(
     async with _api(tmp_path / "runtime") as (client, runtime):
         runtime.skills.install(source)
         await runtime.plugin_runtime.reload_installed()
-        assert (
-            await client.post(
-                "/api/v1/providers",
-                json={
-                    "id": "bound",
-                    "base_url": "https://model.test/v1",
-                    "api_key": "secret",
-                },
-            )
-        ).status_code == 201
         payload = {
             "name": f"{kind.title()} Agent",
-            "model": {"provider": "bound", "name": "chat"},
             field: [capability_id],
         }
         created = await client.post("/api/v1/agents", json=payload)
@@ -463,21 +484,10 @@ description: Package fixture bundle.
             json={"source": str(source)},
         )
         assert installed.status_code == 201, installed.text
-        assert (
-            await client.post(
-                "/api/v1/providers",
-                json={
-                    "id": "bound",
-                    "base_url": "https://model.test/v1",
-                    "api_key": "secret",
-                },
-            )
-        ).status_code == 201
         created = await client.post(
             "/api/v1/agents",
             json={
                 "name": "Plugin MCP Agent",
-                "model": {"provider": "bound", "name": "chat"},
                 "mcps": ["vendor.bundle/weather"],
             },
         )
@@ -496,23 +506,12 @@ async def test_referenced_plugin_member_prevents_plugin_deletion(tmp_path: Path)
     source = _plugin(tmp_path / "sources")
     async with _api(tmp_path / "runtime") as (client, _):
         assert (
-            await client.post(
-                "/api/v1/providers",
-                json={
-                    "id": "bound",
-                    "base_url": "https://model.test/v1",
-                    "api_key": "secret",
-                },
-            )
-        ).status_code == 201
-        assert (
             await client.post("/api/v1/plugins", json={"source": str(source)})
         ).status_code == 201
         created = await client.post(
             "/api/v1/agents",
             json={
                 "name": "Plugin Agent",
-                "model": {"provider": "bound", "name": "chat"},
                 "skills": ["vendor.bundle/review"],
             },
         )

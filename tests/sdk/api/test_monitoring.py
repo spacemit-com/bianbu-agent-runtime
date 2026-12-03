@@ -37,7 +37,7 @@ async def test_agent_top_aggregates_agents_sessions_and_runs(tmp_path: Path) -> 
     data = response.json()["data"]
     assert data["summary"] == {
         "agents": 2,
-        "available_agents": 0,
+        "available_agents": 2,
         "sessions": 1,
         "runs": 1,
         "active_runs": 0,
@@ -47,7 +47,7 @@ async def test_agent_top_aggregates_agents_sessions_and_runs(tmp_path: Path) -> 
     writer = next(item for item in data["agents"] if item["id"] == "writer")
     assert writer["session_count"] == 1
     assert writer["run_count"] == 1
-    assert writer["status"] == "unavailable"
+    assert writer["status"] == "idle"
     assert data["recent_runs"][0]["session_title"] == "Draft release notes"
     assert data["recent_runs"][0]["status"] == "completed"
     assert "private prompt" not in response.text
@@ -116,5 +116,5 @@ async def test_completed_run_has_one_correlated_terminal_log(tmp_path: Path) -> 
     assert len(terminals) == 1
     assert terminals[0]["agent_id"] == "writer"
     assert terminals[0]["session_id"] == session_id
-    assert terminals[0]["plugin_generation"] == 1
+    assert terminals[0]["plugin_generation"] == 2
     assert terminals[0]["run_status"] == "completed"

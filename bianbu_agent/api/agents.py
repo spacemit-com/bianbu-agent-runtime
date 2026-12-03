@@ -60,7 +60,7 @@ _AVATAR_BODY = {
 def agent_view(
     spec: AgentSpec,
     *,
-    providers: Mapping[str, object] | None = None,
+    current_model: bool = False,
     generation: object | None = None,
     avatar_url: str | None = None,
     system: bool = False,
@@ -69,6 +69,12 @@ def agent_view(
     """Serialize an Agent definition without depending on a browser facade."""
 
     metadata = dict(spec.metadata)
+    availability = _availability(spec, generation)
+    # A model-less Expert still runs its BEFORE_RUN Hooks: local commands such
+    # as "open the browser" are answered by Bibit Intent without a cloud model.
+    # Report the missing model as a separate, non-fatal flag instead of making
+    # the Expert unavailable, which used to hide it from Bibit entirely.
+    model_required = not isinstance(spec.model, AgentModel) and not current_model
     return AgentView(
         id=spec.id,
         origin="system" if system else "user",
@@ -93,13 +99,13 @@ def agent_view(
         plugins=list(spec.plugins),
         permissions=dict(spec.permissions),
         metadata=metadata,
-        **_availability(spec, providers or {}, generation),
+        model_required=model_required,
+        **availability,
     )
 
 
 def _availability(
     spec: AgentSpec,
-    providers: Mapping[str, object],
     generation: object | None = None,
 ) -> dict[str, object]:
     missing_powers, tools_missing = _capability_state(spec, generation)
@@ -109,30 +115,11 @@ def _availability(
             "unavailable_reason": "agent_tool_not_found",
             "missing_powers": missing_powers,
         }
-    if not isinstance(spec.model, AgentModel):
-        return {
-            "available": False,
-            "unavailable_reason": "agent_model_required",
-            "missing_powers": missing_powers,
-        }
-    provider = providers.get(spec.model.provider)
-    if provider is None and spec.model.provider.startswith("custom:"):
-        provider = providers.get(
-            f"custom-provider-{spec.model.provider.split(':', 1)[1]}"
-        )
-    if provider is None:
-        return {
-            "available": False,
-            "unavailable_reason": "agent_provider_not_found",
-            "missing_powers": missing_powers,
-        }
-    if not bool(getattr(provider, "configured", False)):
-        return {
-            "available": False,
-            "unavailable_reason": "agent_provider_incomplete",
-            "missing_powers": missing_powers,
-        }
-    return {"available": True, "unavailable_reason": "", "missing_powers": missing_powers}
+    return {
+        "available": True,
+        "unavailable_reason": "",
+        "missing_powers": missing_powers,
+    }
 
 
 def _capability_state(
@@ -174,20 +161,6 @@ def _capability_state(
         if item not in available
     ]
     return missing, tools_missing
-
-
-async def _providers(runtime) -> dict[str, object]:
-    providers: dict[str, object] = {}
-    for item in await runtime.model_configs.list_providers():
-        # Provider records are stored under ids such as
-        # ``custom-provider-chat`` while AgentModel uses the public provider
-        # id ``custom:chat``. Keep both keys so availability projection and
-        # model resolution agree on the same credential record.
-        providers[item.id] = item
-        provider_id = str(item.id)
-        if provider_id.startswith("custom-provider-"):
-            providers.setdefault("custom:" + provider_id.removeprefix("custom-provider-"), item)
-    return providers
 
 
 async def _validation_generation(
@@ -282,6 +255,14 @@ async def _start_agent_worker(runtime, spec, *, restart=False):
     pool = getattr(runtime, "worker_supervisor", None)
     if pool is None:
         return
+    # A Plugin the Agent package ships itself never appears in ``agent.yaml``'s
+    # ``plugins`` list, so reading the raw spec here made an Expert with a
+    # private bianbu.security look security-free: the Worker started unmanaged
+    # (lease_id=dev), which in turn skipped the AgentMemory registration its
+    # tool process needs.
+    resolve = getattr(runtime, "agent_with_private_plugins", None)
+    if callable(resolve):
+        spec = resolve(spec)
     security_enabled = security_plugin_selected(spec.plugins)
     # With the Plugin, securityd owns the host/sandbox decision.  Without it
     # the Agent is normal mode: yolo + host.
@@ -298,12 +279,12 @@ async def _start_agent_worker(runtime, spec, *, restart=False):
 @router.get("", response_model=AgentCollectionEnvelope)
 async def list_agents(request: Request) -> AgentCollectionEnvelope:
     runtime = request.app.state.runtime
-    providers = await _providers(runtime)
+    current_model = await runtime.model_configs.current_model() is not None
     return AgentCollectionEnvelope(
         data=[
             agent_view(
                 item,
-                providers=providers,
+                current_model=current_model,
                 generation=await _validation_generation(runtime, item.id),
                 avatar_url=_avatar_url(runtime, item.id),
                 system=runtime.agent_packages.is_system(item.id),
@@ -321,7 +302,7 @@ async def get_agent(agent_id: str, request: Request) -> AgentEnvelope:
     return AgentEnvelope(
         data=agent_view(
             await runtime.agents.get(agent_id),
-            providers=await _providers(runtime),
+            current_model=await runtime.model_configs.current_model() is not None,
             generation=generation,
             avatar_url=_avatar_url(runtime, agent_id),
             system=runtime.agent_packages.is_system(agent_id),
@@ -421,7 +402,7 @@ async def create_agent(payload: AgentCreateRequest, request: Request) -> AgentEn
             data=agent_view(
                 stored,
                 execution=_execution_view(runtime, stored),
-                providers=await _providers(runtime),
+                current_model=await runtime.model_configs.current_model() is not None,
                 generation=await _validation_generation(runtime, stored.id),
             ),
         )
@@ -562,7 +543,7 @@ async def update_agent(
     return AgentEnvelope(
         data=agent_view(
             stored,
-            providers=await _providers(runtime),
+            current_model=await runtime.model_configs.current_model() is not None,
             generation=generation,
             avatar_url=_avatar_url(runtime, agent_id),
             system=runtime.agent_packages.is_system(agent_id),
@@ -638,7 +619,7 @@ async def upload_agent_avatar(agent_id: str, request: Request) -> AgentEnvelope:
     return AgentEnvelope(
         data=agent_view(
             spec,
-            providers=await _providers(runtime),
+            current_model=await runtime.model_configs.current_model() is not None,
             avatar_url=f"/api/v1/agents/{spec.id}/avatar",
             system=runtime.agent_packages.is_system(spec.id),
         )

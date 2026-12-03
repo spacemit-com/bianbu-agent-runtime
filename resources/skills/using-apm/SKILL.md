@@ -3,7 +3,7 @@ schema_version: 2
 name: using-apm
 name_zh: APM 使用手册
 name_en: APM Agent Handbook
-version: "v1.5.0"
+version: "v1.5.3"
 description: Use when users request finding, installing, updating, removing, creating, validating or uploading Bianbu/SpaceMIT (a.k.a. 进迭时空) Power resources (Skill, Plugin, MCP or Agent), mention APM/APC/AgentHub submission, or encounter Power validation or API Key errors; also use when a running Bibit expert is missing a Skill or MCP that its own agent.yaml declares or its task requires.
 description_zh: 在用户需要查找、安装、更新、卸载、创建、校验或上传 Bianbu/SpaceMIT（进迭时空）Power 资源（Skill、Plugin、MCP、Agent），或遇到 APM/APC 提交、格式校验、API Key 问题时使用；当运行中的 Bibit 专家缺少其 agent.yaml 声明或任务所需的 Skill/MCP 时同样适用。
 ---
@@ -30,8 +30,6 @@ Each Agent keeps its own root directory — `~/.codex`, `~/.claude`, `~/.hermes`
 
 This section applies only to a Bibit expert running with its own identity directory (`agents/<name>/agent.yaml`). Bibit is the only Agent with that identity file, so it is the only Agent that can state its own Power dependencies and the only target this flow installs for. For `codex`, `claude-code` and `hermes-agent`, install only what the user asks for, following "Install and maintain".
 
-Every expert the Runtime serves receives this handbook and a `## Power Dependencies` section naming the Skills, MCP servers and Plugins resolved for it. That section lists names only; use `apm list --installed --agent bibit --json` to confirm what is available. A declared Power that is missing never stops the expert from running: closing that gap is what this flow is for.
-
 Enter this flow when the task needs a capability this session does not have:
 
 - a Skill or MCP declared in your own `agent.yaml` (`skills` / `mcps`) is absent from the skills, MCP servers or tools the Runtime gave this session;
@@ -44,8 +42,6 @@ Wanting more capabilities than the task requires is not a trigger. See the [self
 2. Fix the target to `--agent bibit`. Never use `--agent all` and never install for another Agent's runtime.
 3. Resolve exactly one Power with `apm search <keyword> [--type <type>] --json` and `apm show <name>[=vX.Y.Z] --type <type> --json`, then run `apm install <name>[=vX.Y.Z] --type <type> --agent bibit`.
 4. Verify with `apm list <name> --installed --agent bibit --type <type> --json`, check the exit code and the `<agent>/<type>/<name>@<version> <outcome>` line, and report the actual version.
-
-An installed Skill is usable immediately; an installed MCP server or Plugin becomes usable on your next turn, when the Runtime rebuilds its file-backed host. This flow needs a shell that can actually run `apm`: without a command Tool such as `terminal` there is none, and inside a sandboxed Worker the Agent data root is read-only with no writable `$HOME`, so `apm` fails there even with `terminal`. In both cases report the gap, the exact Power name and the command the user has to run on the device instead of claiming an install.
 
 Declared or user-requested gaps may be installed once they resolve to a single Power. Anything you inferred yourself, any Plugin-type Power, and any ambiguous match must be presented to the user for a decision first.
 
@@ -60,13 +56,13 @@ Decide the endpoint first, and ask the user when it is ambiguous. State the two 
 
 Local only is a complete endpoint, not a half-finished upload: the user may never publish this resource. When the user chose local only, stop before `apm submit` and do not ask for the API Key. Running `apm validate` still helps for a Skill, because that type uses the same format in both places, but a validation error is not an instruction to publish.
 
-1. Read the [submission rules](references/submission.md) and [template instructions](templates/README.md). Copy the appropriate resource root and fill in real capabilities, metadata, dependencies and maintainer information. Replace identity placeholders. For a local-only resource, place it as described under "Placing a local-only resource" below.
+1. Read the [submission rules](references/submission.md) and [template instructions](templates/README.md). Copy the appropriate resource root and fill in real capabilities, metadata, dependencies and maintainer information. Replace identity placeholders. For a local-only resource, place it as described under "Placing a local-only resource" below. An Expert that needs its own Skill, Plugin or MCP carries them in the same resource root under `skills/`, `plugins/` or `mcps/mcp.<name>/mcp.json` — the same layout the runtime installs an MCP into; the MCP file is the runtime's installed form, not the MCP submission form.
 
 2. Every resource uses Power format v2: `schema_version: 2` in the authoritative files plus the required `name_zh`, `name_en` and `description_zh` display fields. `name` stays the call name and is NOT held to the display-name limits. Display names are length-limited: `name_zh` is 2-16 characters (counted in Unicode characters, not bytes) and `name_en` is at most 32 printable ASCII characters with at least one letter. `description` and `description_zh` are each capped at 500 UTF-16 code units (APC's limit, counted in code units rather than bytes), so shorten an over-long description instead of cutting unrelated capability text. Submission rejects version 1, so upgrade an older resource before submitting.
 3. Run `apm validate <path> --type <type> --json`. Fix specific errors and rerun without changing the user's requirements merely to pass.
 4. When a required field is missing or unusable (a real `name_zh`/`name_en`/`description_zh`, Maintainer owner and contact, the MCP command or URL, the actual `soul`), ask the user for that specific value. Never invent a Chinese name, translate one yourself, or fabricate a contact or service address; report the file, the field and why it cannot be completed.
 5. Upload requires the user's explicit approval. Present a short review summary — type, path, name, version, `name_zh`, `name_en`, `description_zh`, the `--message`, and the target APC under the current `APC_API_KEY` — and state that publishing is irreversible for a given `(type, name, version)` and that a new version must be strictly higher. Run `apm submit <path> --type <type> --message 'Describe this submission'` only after the user approves that summary. Without approval, hand over the validated source directory and stop; creation or validation alone does not authorize uploading.
-6. Missing Key: ask the user to sign in to the SpaceMIT community, obtain an API Key and configure `APC_API_KEY` in the environment running APM. Follow [authentication](references/cli.md#authentication). Finish offline validation while waiting; never request the Key in chat.
+6. Missing Key: when the user runs Bibit, first check whether they already saved a Key in Agent Hub's Settings tab — the Agent Hub plugin stores it and it can be exported for the command; see [Keys already configured in Agent Hub](references/cli.md#keys-already-configured-in-agent-hub). Otherwise ask the user to sign in to the SpaceMIT community, obtain an API Key and configure `APC_API_KEY` in the environment running APM. Follow [authentication](references/cli.md#authentication). Finish offline validation while waiting; never request the Key in chat.
 7. Save `submission_id`; track with `apm submission get <id> --output json`. Acceptance (`accepted` / `received`) is not publication (`published`).
 
 ### Placing a local-only resource

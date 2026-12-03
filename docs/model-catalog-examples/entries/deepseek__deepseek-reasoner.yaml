@@ -1,0 +1,8 @@
+schema_version: 1
+id: deepseek__deepseek-reasoner
+provider_id: deepseek
+provider_label: DeepSeek
+protocol: openai-compatible
+base_url: https://api.deepseek.com/v1
+api_key: sk-example-deepseek
+model: deepseek-reasoner

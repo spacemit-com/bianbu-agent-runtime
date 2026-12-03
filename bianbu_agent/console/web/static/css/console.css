@@ -3266,7 +3266,35 @@ body.agent-editor-open {
     margin-top: 2px;
     color: #94a3b8;
     font-size: 10px;
+    /* 每个能力只占一行：面板是窄栏，说明换行会把列表拉长到一屏只看得见两项。 */
     white-space: nowrap;
+}
+
+/* 私有 / 默认能力只是「不能改」，不整块压暗，保持正常文字颜色加一条左侧细线。 */
+.agent-capability-item-locked {
+    cursor: default;
+}
+
+.agent-capability-item-locked:hover {
+    background: transparent;
+}
+
+.agent-capability-item-locked strong {
+    color: #475569;
+}
+
+.dark .agent-capability-item-locked strong {
+    color: #e2e8f0;
+}
+
+.agent-capability-item-locked input {
+    opacity: 0.55;
+    cursor: default;
+}
+
+.agent-capability-item-private {
+    padding-left: 8px;
+    border-left: 2px solid #35a85b;
 }
 
 .agent-capability-empty {
@@ -3744,3 +3772,29 @@ body.agent-editor-open {
 .security-boundary-path { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .security-boundary-path__sandbox { color: rgb(100 116 139); font-size: .68rem; overflow-wrap: anywhere; }
 .dark .security-boundary-path__sandbox { color: rgb(148 163 184); }
+
+/* Add-model dialog: native select and the model picker must follow the theme. */
+#custom-provider-preset,
+#custom-provider-model-select {
+  color: rgb(30 41 59);
+  background-color: rgb(248 250 252);
+  background-image: none;
+}
+#custom-provider-preset option,
+#custom-provider-model-select option {
+  color: rgb(30 41 59);
+  background-color: rgb(255 255 255);
+}
+.dark #custom-provider-preset,
+.dark #custom-provider-model-select {
+  color: rgb(241 245 249);
+  background-color: rgb(30 30 30);
+}
+.dark #custom-provider-preset option,
+.dark #custom-provider-model-select option {
+  color: rgb(241 245 249);
+  background-color: rgb(30 30 30);
+}
+#custom-provider-model-panel { color: rgb(30 41 59); }
+.dark #custom-provider-model-panel { color: rgb(241 245 249); }
+#custom-provider-model-options button { color: inherit; }

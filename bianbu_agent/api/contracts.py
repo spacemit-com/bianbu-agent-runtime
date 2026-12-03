@@ -224,6 +224,26 @@ class ProviderUpdateRequest(StrictModel):
     parameters: dict[str, JSONValue] | None = None
 
 
+class GlobalModelCreateRequest(StrictModel):
+    provider_id: str = Field(min_length=1, max_length=128)
+    provider_label: str = Field(default="", max_length=256)
+    base_url: str = Field(default="", max_length=4096)
+    api_key: str = Field(default="", max_length=16_384)
+    protocol: Literal["openai-compatible"] = "openai-compatible"
+    name: str = Field(min_length=1, max_length=512)
+
+
+class GlobalModelView(StrictModel):
+    id: str
+    provider_id: str
+    provider_label: str
+    name: str
+    enabled: bool
+    current: bool
+    configured: bool
+    context_length: int | None = None
+
+
 class ProviderView(StrictModel):
     id: str
     label: str
@@ -520,6 +540,9 @@ class AgentView(StrictModel):
     execution: dict[str, JSONValue] = Field(default_factory=dict)
     available: bool
     unavailable_reason: str
+    # True for a model-less Expert while no global model is selected.  The
+    # Expert still runs local commands; only a model turn requires a model.
+    model_required: bool = False
     # Declared Powers this device has not installed. The Agent still runs and
     # can provision them through APM, so they never make it unavailable.
     missing_powers: list[str] = Field(default_factory=list)

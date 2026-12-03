@@ -13,6 +13,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from bianbu_agent.agents.manager import AgentManager
+from bianbu_agent.agents.private_resources import discover_private_resources
 from bianbu_agent.agents import (
     AgentPackageManager,
     AgentRegistry,
@@ -43,9 +44,9 @@ from bianbu_agent.context import CompressionSettingsProvider
 from bianbu_agent.engines.default import build_default_engine
 from bianbu_agent.errors import AgentValidationError, RuntimeStartupError
 from bianbu_agent.models import (
+    GlobalModelCatalog,
     ChatModel,
     YAMLModelResolver,
-    YAMLModelStore,
     ModelRegistry,
     ModelResolver,
 )
@@ -221,10 +222,10 @@ class BianbuAgentRuntime:
         # This manager owns the installed package lifecycle.
         self.plugins = PluginPackageManager(self.home)
         self.mcps = MCPPackageManager(self.home)
-        self.model_configs = YAMLModelStore(
+        self.model_configs = GlobalModelCatalog(
             self.home.models_dir,
-            capability_change_handler=self._refresh_model_generation,
         )
+        self.model_configs.capability_change_handler = self._refresh_model_generation
         self.default_model = default_model
         self._worker_agent_id = (
             validate_agent_id(agent_id) if agent_id is not None else None
@@ -412,6 +413,42 @@ class BianbuAgentRuntime:
 
         return discover_private_resources(package.root, package.id)
 
+    def private_plugin_ids(self, agent_id: str) -> tuple[str, ...]:
+        """Plugins an Agent package ships for itself, whatever the role.
+
+        A private Plugin is part of the Expert, not a device-wide choice, and
+        nothing writes it into ``agent.yaml``'s ``plugins`` list.  Every caller
+        that decides behaviour from ``spec.plugins`` therefore has to add these
+        or it silently treats the Expert as if it had no Plugin at all.
+        """
+
+        package = self.agent_packages.inspect(str(agent_id))
+        if package is None:
+            return ()
+        from bianbu_agent.agents.private_resources import discover_private_resources
+
+        try:
+            private = discover_private_resources(package.root, package.id)
+        except ValueError as exc:
+            logger.warning(
+                "Agent %s has unreadable private capabilities: %s",
+                agent_id,
+                exc,
+            )
+            return ()
+        return tuple(private.plugin_ids)
+
+    def agent_with_private_plugins(self, spec: AgentSpec) -> AgentSpec:
+        """Return ``spec`` with its package-private Plugins merged in."""
+
+        private = self.private_plugin_ids(spec.id)
+        if not private:
+            return spec
+        return replace(
+            spec,
+            plugins=tuple(dict.fromkeys((*spec.plugins, *private))),
+        )
+
     async def _execution_inventory_snapshot(self) -> InventorySnapshot:
         snapshot = _inventory_snapshot(self.config, private=self._private_resources())
         if self.role != "worker" or self._worker_agent_id is None:
@@ -436,10 +473,16 @@ class BianbuAgentRuntime:
                 return selects_mcp(agent.mcps, source.capability_id)
             return True
 
-        return replace(snapshot, items=tuple(
-            replace(item, enabled=item.enabled and enabled(item))
-            for item in snapshot.items
-        ))
+        items = []
+        for item in snapshot.items:
+            selected = enabled(item)
+            source = item.source
+            if (item.enabled and not selected and source.kind is CapabilityKind.PLUGIN
+                    and not source.metadata.get("agent_private")):
+                items.append(replace(item, enabled=False, attachment_only=True))
+            else:
+                items.append(replace(item, enabled=item.enabled and selected))
+        return replace(snapshot, items=tuple(items))
 
     async def _refresh_model_generation(self) -> None:
         """Reload plugin generation when model capabilities change.
@@ -656,6 +699,40 @@ class BianbuAgentRuntime:
             # Worker depend on securityd just because another Expert on the
             # same device selected the Plugin.
             registration_scope = await self.agents.list()
+            # Registration only needs the Plugin set: private Plugins decide
+            # whether securityd owns this Expert's identity. Resolve the package
+            # trees without validating Control's EmptyGeneration capabilities.
+            def _registration_plugins(item):
+                """Private Plugins of one Agent, tolerating a broken package.
+
+                Registration only needs the Plugin ids; one unreadable private
+                Power must not stop the Runtime from starting and serving the
+                other Experts.
+                """
+                package = self.agent_packages.inspect(item.id)
+                if package is None:
+                    return None
+                try:
+                    private = discover_private_resources(package.root, item.id)
+                except ValueError as exc:
+                    logger.warning(
+                        "Agent %s has unreadable private capabilities: %s",
+                        item.id,
+                        exc,
+                    )
+                    private = None
+                return replace(item, plugins=tuple(dict.fromkeys((
+                    *item.plugins,
+                    *package.manifest.spec.plugins,
+                    *(private.plugin_ids if private is not None else ()),
+                ))))
+
+            resolved_scope = [
+                _registration_plugins(item) for item in registration_scope
+            ]
+            registration_scope = [
+                item for item in resolved_scope if item is not None
+            ]
             if self.role == "worker":
                 registration_scope = [
                     item for item in registration_scope
@@ -713,11 +790,17 @@ class BianbuAgentRuntime:
                 from bianbu_agent.provisioning import system_starter_id
                 bibit_id = system_starter_id(self.config.data_dir)
                 for logical_agent in await self.agents.list():
+                    # A package-private Plugin is part of the Expert but never
+                    # appears in agent.yaml, so the raw spec would report it as
+                    # security-free here too.  ``_start_agent_worker`` resolves
+                    # this as well; both entry points have to agree or a warm
+                    # Worker starts unmanaged while a restarted one does not.
+                    resolved = self.agent_with_private_plugins(logical_agent)
                     self.worker_supervisor.for_agent(
-                        logical_agent.id,
-                        requested_mode=self._requested_execution_mode(logical_agent),
+                        resolved.id,
+                        requested_mode=self._requested_execution_mode(resolved),
                         security_enabled=security_plugin_selected(
-                            logical_agent.plugins
+                            resolved.plugins
                         ),
                     )
                     if logical_agent.id == bibit_id:

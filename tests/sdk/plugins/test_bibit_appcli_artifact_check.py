@@ -12,10 +12,9 @@ from pathlib import Path
 import threading
 
 import pytest
+from tests.expert_resource_paths import starter_plugin
 
-PLUGIN_ROOT = (
-    Path(__file__).resolve().parents[3] / "resources" / "plugins" / "bianbu.bibit.intent"
-)
+PLUGIN_ROOT = starter_plugin("bianbu.bibit.intent")
 SCRIPT = PLUGIN_ROOT / "scripts" / "after_appcli.py"
 HOOK_ROOT = PLUGIN_ROOT / "hooks" / "bibit-intent.after_appcli"
 

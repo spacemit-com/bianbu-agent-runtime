@@ -22,7 +22,6 @@ from bianbu_agent.api.contracts import (
     SettingsUpdateRequest,
 )
 from bianbu_agent.api.errors import success
-from bianbu_agent.api.models import list_providers
 from bianbu_agent.capture.llm import (
     MAX_LIST_RECORDS,
     MAX_PREVIEW_INDEX_BYTES,
@@ -254,8 +253,8 @@ async def select_provider_capture(
     provider = next(
         (
             item
-            for item in await list_providers(runtime.model_configs)
-            if item.get("id") == payload.provider_id
+            for item in await runtime.model_configs.list()
+            if payload.provider_id == item.id
         ),
         None,
     )
@@ -264,7 +263,7 @@ async def select_provider_capture(
             404,
             "Configured Provider was not found",
         )
-    if provider.get("configured") is not True:
+    if provider.configured is not True:
         raise HTTPException(
             422,
             "Provider is not configured",

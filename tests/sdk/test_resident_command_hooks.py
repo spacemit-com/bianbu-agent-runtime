@@ -5,6 +5,7 @@ import time
 from pathlib import Path
 
 import pytest
+from tests.expert_resource_paths import STARTER_PLUGINS
 
 from bianbu_agent.hooks.loader import DirectoryHookLoader
 from bianbu_agent.hooks.models import HookLoadContext
@@ -185,7 +186,7 @@ def test_hook_manifest_rejects_unknown_mode(tmp_path):
 def test_shipped_command_hooks_run_resident():
     """Every builtin command Hook declares the transport it ships with."""
 
-    root = Path(__file__).resolve().parents[2] / 'resources/plugins'
+    root = STARTER_PLUGINS
     manifests = sorted(root.glob('*/hooks/*/hook.json'))
     assert manifests
     for path in manifests:

@@ -4,6 +4,7 @@ import asyncio
 import inspect
 import logging
 import os
+import re
 import uuid
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import replace
@@ -14,6 +15,7 @@ from bianbu_agent.runs.control import RunControlRegistry
 from bianbu_agent.runs.events import RunEvent
 from bianbu_agent.runs.stream_restore import StandInStreamRestorer
 from bianbu_agent.models import ModelRegistry
+from bianbu_agent.errors import AgentValidationError, ModelResolutionError
 from bianbu_agent.sessions.attachments import attachment_note
 from bianbu_agent.plugins import (
     ContextPatch,
@@ -117,13 +119,21 @@ def _selected_skill_ids(
     )
 
 
+def _skill_for_attachment(generation, skill_id):
+    contribution = generation.skills.get(skill_id)
+    if contribution is not None:
+        return contribution
+    catalog = getattr(generation, "capability_catalog", None)
+    return getattr(catalog, "attachment_skills", {}).get(skill_id)
+
+
 def _with_selected_skills(agent, generation, selected: tuple[str, ...]):
     if not selected:
         return agent
     missing = tuple(
         skill_id for skill_id in selected
-        if skill_id not in generation.skills
-        or skill_unavailable_reason(generation.skills[skill_id])
+        if (skill := _skill_for_attachment(generation, skill_id)) is None
+        or skill_unavailable_reason(skill)
     )
     if missing:
         from bianbu_agent.security.security_errors import SkillUnavailableError
@@ -223,7 +233,16 @@ class RunManager:
             agent = await self._agents.materialize(
                 agent_id, generation, allow_capability_gap=True
             )
-            selected_model = self._models.resolve(agent.model or None)
+            try:
+                selected_model = self._models.resolve(agent.model)
+            except ModelResolutionError:
+                # A model-less Expert can still answer local device commands
+                # from its BEFORE_RUN Hooks.  Defer the failure until the Run
+                # actually needs a model turn; a pinned Agent model remains a
+                # hard declaration error.
+                if agent.model is not None:
+                    raise
+                selected_model = None
             run_control = await self._controls.register(run_id, session_id)
             pending_input = getattr(self._store, "pending_input", None)
 
@@ -649,6 +668,7 @@ class RunManager:
         agent_token = task_agent.set(agent)
         skill_token = task_skills.set(generation.skills)
         engine = None
+        content: list[str] = []
         restorer: StandInStreamRestorer | None = None
         try:
             agent = _with_selected_skills(
@@ -656,8 +676,10 @@ class RunManager:
                 generation,
                 _selected_skill_ids(prompt),
             )
-            task_skills.set({name: generation.skills[name] for name in agent.skills
-                             if name in generation.skills})
+            task_skills.set({
+                name: skill for name in agent.skills
+                if (skill := _skill_for_attachment(generation, name)) is not None
+            })
             if control.cancelled.is_set():
                 result = RunResult(request_id=run_id, status="cancelled")
                 return
@@ -672,21 +694,32 @@ class RunManager:
             # created just below could not even start until it returned.  A
             # denying gate Hook still stops the Run before the first token and
             # the in-flight build is discarded.
-            engine_task = asyncio.ensure_future(
-                _build_engine(
-                    self._engine_builder, agent, generation, selected_model,
+            # Without a global model there is no engine to build yet.  Hooks
+            # run first so a local command can answer without one.
+            engine_task: asyncio.Task[object] | None = None
+            if selected_model is not None:
+                engine_task = asyncio.ensure_future(
+                    _build_engine(
+                        self._engine_builder, agent, generation, selected_model,
+                    )
                 )
-            )
             try:
                 before_run = await _run_hooks(
                     generation,
                     HookPoint.BEFORE_RUN, hook_context(), agent.hooks
                 )
             except BaseException:
-                engine_task.cancel()
-                await asyncio.gather(engine_task, return_exceptions=True)
+                if engine_task is not None:
+                    engine_task.cancel()
+                    await asyncio.gather(engine_task, return_exceptions=True)
                 raise
             hook_metadata.update(before_run.metadata)
+            if before_run.direct_reply is None and await _missing_document_source(
+                prompt, session_id=session_id, run_id=run_id, store=self._store,
+            ):
+                before_run = replace(before_run, direct_reply="请上传文档或提供文件路径，我才能总结其重点。")
+                hook_metadata["task_status"] = "awaiting_input"
+                hook_metadata["reason"] = "missing_document_source"
             if before_run.direct_reply is not None:
                 # A Hook answered the turn itself, so this Run never reaches the
                 # graph.  The build only overlaps BEFORE_RUN because it is not a
@@ -696,7 +729,8 @@ class RunManager:
                 # because a synchronous builder runs in a worker thread that a
                 # task cancellation does not interrupt, so it finishes on its
                 # own while the reply goes out.
-                self._detach_engine_build(engine_task)
+                if engine_task is not None:
+                    self._detach_engine_build(engine_task)
                 if before_run.approval is not None:
                     from .time_confirmation import resolve_time_confirmation
 
@@ -704,6 +738,7 @@ class RunManager:
                         before_run.approval, handle=handle, control=control, decisions=decisions,
                         pending=pending, waiting=self._waiting, session_id=session_id, run_id=run_id,
                         wait_for_resume=_wait_for_resume,
+                        task_metadata=hook_metadata,
                     )
                     before_run = replace(before_run, direct_reply=reply, approval=None)
                 if control.cancelled.is_set():
@@ -722,6 +757,11 @@ class RunManager:
                     metadata=public_metadata(),
                 )
                 return
+            if engine_task is None:
+                # No Hook answered and no model is selected: this turn truly
+                # needs a model.  The error reaches the client as
+                # global_model_required with an actionable message.
+                raise ModelResolutionError("global_model_required")
             engine = await engine_task
             after_context = await _run_hooks(
                 generation,
@@ -760,7 +800,6 @@ class RunManager:
                 prepared = [replace(item, content=await filter_model_input(item.content))
                             for item in prepared]
             prepared_text = _prompt_projection(prepared)
-            content: list[str] = []
             # Stand-ins are restored before a token event is published, so the
             # live stream and the transcript never show them to the user.  The
             # restorer holds back a suffix that could still grow into a stand-in
@@ -989,6 +1028,7 @@ class RunManager:
                 tail = restorer.flush()
                 if tail:
                     await handle.publish(RunEvent("token", {"text": tail}))
+                    content.append(tail)
             # 失败 run 过去只在末尾落一条 `run_terminal: failed`，既没有异常类型
             # 也没有堆栈，现场无法定位（缺陷 7130683657）。补一条带 traceback 的
             # ERROR 记录：JSONL 里会带 exception 字段，stderr/journald 里是完整栈。
@@ -1035,7 +1075,11 @@ class RunManager:
             error = RunError(code=err["code"], message=err["message"],
                              details=err["details"],
                              retryable=bool(err.get("retryable", True)))
-            result = RunResult(request_id=run_id, status="failed", error=error)
+            partial_content = "".join(content) if isinstance(exc, (TimeoutError, ConnectionError)) else ""
+            if partial_content:
+                hook_metadata["task_status"] = "partial"
+            result = RunResult(request_id=run_id, status="failed", error=error,
+                               content=partial_content, metadata=public_metadata())
             try:
                 # 失败过程中的诊断与终态跑同一个编码，客户端不必处理两种形状。
                 await handle.publish(RunEvent("error", encode_error(error)))
@@ -1257,6 +1301,33 @@ def _record_securityd_approvals(
             )
     except Exception as exc:  # noqa: BLE001
         logger.warning("记录 HITL 批准失败：%s", exc)
+
+
+async def _missing_document_source(prompt, *, session_id, run_id, store) -> bool:
+    text = _prompt_projection(prompt).strip()
+    if not re.fullmatch(
+        r"(?:请|帮我|请帮我)?(?:总结|概括|归纳)(?:一下)?(?:这份|这个|该)(?:文档|文件|附件)"
+        r"(?:的)?(?:(?:三个|三条|3个|3条)?(?:重点|要点|主要内容))?[。！？!?\s]*", text,
+    ):
+        return False
+    if not isinstance(prompt, str) and any(item.attachments for item in prompt):
+        return False
+    read_events = getattr(store, "read_session_events", None)
+    if not callable(read_events):
+        return True
+    events = await read_events(session_id)
+    return not any(
+        event.type == "user/message" and (
+            event.data.get("attachments") or (
+                event.run_id != run_id and re.search(
+                    r"(?:/|~/)[^\s]+\.(?:pdf|txt|md|docx?|odt|html?)\b"
+                    r"|(?:文档内容|文档正文|原文)[：:]\s*\S",
+                    str(event.data.get("content") or ""), re.I,
+                )
+            )
+        )
+        for event in events
+    )
 
 
 def _prompt_projection(prompt: str | Sequence[SessionInboxMessage]) -> str:

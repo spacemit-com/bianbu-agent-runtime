@@ -12,7 +12,6 @@ so the Worker can overlay them on its Generation without a second loader.
 
 from __future__ import annotations
 
-import hashlib
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -102,6 +101,10 @@ def discover_private_resources(root: Path, agent_id: str) -> AgentPrivateResourc
         for child in sorted(tree.iterdir(), key=lambda item: item.name):
             if child.name.startswith("."):
                 continue
+            # A README or other explanatory file belongs to the package but is
+            # not a capability entry; only directories carry private Powers.
+            if not child.is_dir():
+                continue
             if child.is_symlink() or not child.is_dir():
                 raise ValueError(
                     f"Agent private {directory} entries must be regular directories: {child}"
@@ -139,8 +142,12 @@ def _installed_mcp_file(path: Path, agent_id: str) -> InstalledCapability:
     """Read one APM-submitted MCP file from an Agent package."""
 
     resolved = path.resolve()
-    validate_mcp_config(resolved, workspace=resolved.parent.parent / "workspace")
-    digest = hashlib.sha256(resolved.read_bytes()).hexdigest()
+    workspace = resolved.parent.parent / "workspace"
+    validate_mcp_config(resolved, workspace=workspace)
+    # The catalog recomputes this digest over the capability root with
+    # ``digest_directory``, so recording a whole-file hash made every APM Power
+    # fail verification at startup ("content digest does not match Inventory").
+    digest = digest_directory(resolved.parent, regular_files(resolved.parent))
     return InstalledCapability(
         source=CapabilitySource(
             kind=CapabilityKind.MCP,

@@ -10,6 +10,9 @@ import re
 import shlex
 from collections.abc import Awaitable, Callable, Mapping
 from pathlib import Path
+from http import HTTPStatus
+
+from mcp.shared.exceptions import McpError
 
 from bianbu_agent.mcp.authorization import MCPAuthorizer
 from bianbu_agent.mcp.client import MCPClient, MCPRemoteTool
@@ -53,6 +56,19 @@ _CONNECT_ATTEMPTS = 3
 _CONNECT_BACKOFF_SECONDS = TRANSIENT_RETRY_BACKOFF_SECONDS
 
 logger = logging.getLogger(__name__)
+
+
+def _is_timeout(error: BaseException) -> bool:
+    """Whether an MCP call failed because the server did not answer in time."""
+
+    if isinstance(error, (TimeoutError, asyncio.TimeoutError)):
+        return True
+    if isinstance(error, McpError):
+        return getattr(getattr(error, "error", None), "code", None) == HTTPStatus.REQUEST_TIMEOUT
+    nested = getattr(error, "exceptions", ())
+    if isinstance(nested, (tuple, list)):
+        return any(_is_timeout(item) for item in nested if isinstance(item, BaseException))
+    return False
 
 
 def _host_context(context: object) -> dict[str, str]:
@@ -349,10 +365,46 @@ class MCPDirectoryPlugin:
                 )
             except Exception as exc:
                 self._status = "degraded"
-                raise ConnectionError(
-                    f"MCP plugin {self.manifest.id} tool {remote_name!r} failed "
-                    f"({type(exc).__name__})"
-                ) from exc
+                timed_out = _is_timeout(exc)
+                if (self.owner_plugin_id == "bianbu.bibit.intent"
+                        and remote_name == "net_trace"
+                        and timed_out):
+                    return ToolResult(
+                        content="路由跟踪调用超时，未确认完整路径。请保留其他工具已取得的结果，说明此项未完成；不要据此认定网络故障，也不要自动重复调用。",
+                        metadata={"mcp_error": True, "error_code": "tool_timeout",
+                                  "remote_name": remote_name, "mcp_tool": qualified_id},
+                    )
+                # A tool failure is a result the model can act on, not a reason
+                # to kill the Run: the user still gets an answer that says what
+                # was not fetched.  Retrying is left to the model, because a
+                # timed-out call may already have run on the remote side.
+                if timed_out:
+                    limit = getattr(getattr(client, "config", None), "timeout_seconds", None)
+                    budget = f"{limit:g} 秒" if isinstance(limit, (int, float)) else "超时时间"
+                    content = (
+                        f"工具 {remote_name} 调用超时：{budget}内没有返回结果。"
+                        "这次调用没有取到数据，不要编造内容；请向用户说明该项查询暂时失败。"
+                        "如需重试，请一次只调用一个工具，避免并发请求被远端丢弃。"
+                    )
+                    error_code = "tool_timeout"
+                else:
+                    content = (
+                        f"工具 {remote_name} 调用失败（{type(exc).__name__}）。"
+                        "这次调用没有得到结果，不要编造内容；请向用户说明该项暂时失败，并建议稍后重试。"
+                    )
+                    error_code = "tool_error"
+                return ToolResult(
+                    content=content,
+                    metadata={
+                        "mcp_error": True,
+                        "error_code": error_code,
+                        "remote_name": remote_name,
+                        "mcp_tool": qualified_id,
+                        "run_id": context.run_id,
+                        "session_id": context.session_id,
+                        "agent_id": context.agent_id,
+                    },
+                )
             return ToolResult(
                 content=result.content,
                 metadata={

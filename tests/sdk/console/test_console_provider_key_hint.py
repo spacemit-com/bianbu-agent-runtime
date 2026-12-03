@@ -38,32 +38,6 @@ def _prelude(lang: str) -> str:
 
 
 @pytest.mark.parametrize('lang', ['zh', 'en'])
-def test_provider_key_placeholder_reports_an_existing_credential(lang):
-    _run(_prelude(lang) + '''
-const assert = require('node:assert/strict');
-const input = { placeholder: '' };
-const document = { getElementById: id => id === 'custom-provider-key' ? input : null };
-let editingProviderRecord = null;
-eval(source.slice(source.indexOf('function applyProviderKeyHint()'),
-                  source.indexOf('function openProviderModal(')));
-const configured = currentLang === 'zh' ? '已配置 — 输入新值可替换' : 'Configured — enter a new value to replace';
-const missing = currentLang === 'zh' ? '输入 API 密钥' : 'Enter API key';
-editingProviderRecord = null;
-applyProviderKeyHint();
-assert.equal(input.placeholder, missing);
-editingProviderRecord = { api_key_masked: 'sk-1234...' };
-applyProviderKeyHint();
-assert.equal(input.placeholder, configured);
-editingProviderRecord = { configured: true };
-applyProviderKeyHint();
-assert.equal(input.placeholder, configured);
-editingProviderRecord = { api_key_masked: '', configured: false };
-applyProviderKeyHint();
-assert.equal(input.placeholder, missing);
-''')
-
-
-@pytest.mark.parametrize('lang', ['zh', 'en'])
 def test_runtime_status_panel_names_the_run_identity_and_data_dir(lang):
     """系统级服务整机一份，面板要说清这份 Runtime 服务的是哪个账号的目录。"""
     _run(_prelude(lang) + '''

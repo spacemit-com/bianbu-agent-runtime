@@ -5,8 +5,9 @@ import sys
 import types
 
 import pytest
+from tests.expert_resource_paths import starter_plugin
 
-SCRIPTS = Path(__file__).resolve().parents[3] / "resources/plugins/bianbu.memory/scripts"
+SCRIPTS = starter_plugin("bianbu.memory") / "scripts"
 
 
 def load(name):

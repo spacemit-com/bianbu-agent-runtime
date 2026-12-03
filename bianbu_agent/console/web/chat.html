@@ -430,19 +430,15 @@
                                 <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                                     <div class="min-w-0">
                                         <strong class="block text-sm text-amber-900 dark:text-amber-100"
-                                                data-i18n="model_setup_title">默认 Agent 尚未配置模型</strong>
+                                                data-i18n="model_setup_title">尚未选择全局模型</strong>
                                         <p class="mt-1 text-xs leading-5 text-amber-800 dark:text-amber-200"
-                                           data-i18n="model_setup_steps">请先添加服务商并填写 API Key，再为默认 Agent 选择模型。配置完成前不能聊天。</p>
+                                           data-i18n="model_setup_steps">请先在“模型列表”中添加模型；添加后会自动选为当前模型。</p>
                                     </div>
                                     <div class="flex flex-wrap gap-2 flex-shrink-0">
                                         <button id="model-setup-provider" type="button"
                                                 onclick="openModelProviderSetup()"
-                                                class="px-3 py-2 rounded-lg border border-amber-400 dark:border-amber-600 text-amber-900 dark:text-amber-100 text-xs font-medium hover:bg-amber-100 dark:hover:bg-amber-900/50"
-                                                data-i18n="model_setup_provider">配置服务商</button>
-                                        <button id="model-setup-agent" type="button"
-                                                onclick="openActiveAgentModelSetup()"
                                                 class="px-3 py-2 rounded-lg bg-primary-500 hover:bg-primary-600 text-white text-xs font-medium"
-                                                data-i18n="model_setup_agent">选择模型</button>
+                                                data-i18n="model_setup_provider">添加模型</button>
                                     </div>
                                 </div>
                             </div>
@@ -733,22 +729,49 @@
                     <div class="flex-1 overflow-y-auto p-6">
                         <div class="max-w-4xl mx-auto">
                             <div class="flex items-start justify-between gap-4 mb-6">
-                                <div>
-                                    <h2 class="text-xl font-bold text-slate-800 dark:text-slate-100" data-i18n="models_title">服务商</h2>
-                                    <p class="text-sm text-slate-500 dark:text-slate-400 mt-1" data-i18n="models_desc">配置 Agent 共享的模型服务凭据</p>
+                                <div class="min-w-0">
+                                    <h2 class="text-xl font-bold text-slate-800 dark:text-slate-100" data-i18n="models_title">模型列表</h2>
+                                    <p class="text-sm text-slate-500 dark:text-slate-400 mt-1" data-i18n="models_desc">添加模型并选择所有专家共用的当前模型</p>
                                 </div>
                                 <button id="add-provider-btn" type="button" onclick="openProviderPicker()"
-                                        class="px-3 py-2 rounded-lg bg-primary-500 text-white text-sm">
-                                    <i class="fas fa-plus mr-1"></i><span data-i18n="models_add_vendor">添加服务商</span>
+                                        class="shrink-0 inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-primary-500 hover:bg-primary-600 text-white text-sm font-medium">
+                                    <i class="fas fa-plus text-xs"></i><span data-i18n="models_add_vendor">添加模型</span>
+                                </button>
+                            </div>
+                            <div id="models-current-card" class="hidden mb-5 rounded-xl border border-primary-200 dark:border-primary-800/60
+                                        bg-primary-50/60 dark:bg-primary-900/15 px-4 py-3">
+                                <div class="flex items-center gap-3">
+                                    <span class="w-9 h-9 rounded-lg bg-primary-500/10 text-primary-500 flex items-center justify-center flex-shrink-0">
+                                        <i class="fas fa-circle-check"></i>
+                                    </span>
+                                    <div class="min-w-0 flex-1">
+                                        <p class="text-xs text-slate-500 dark:text-slate-400" data-i18n="models_current_label">所有专家正在使用</p>
+                                        <p id="models-current-name" class="text-sm font-semibold text-slate-800 dark:text-slate-100 truncate"></p>
+                                    </div>
+                                </div>
+                            </div>
+                            <div id="models-empty-card" class="hidden rounded-xl border border-dashed border-slate-300 dark:border-white/15
+                                        bg-white dark:bg-[#1A1A1A] px-6 py-10 text-center">
+                                <span class="inline-flex w-12 h-12 rounded-2xl bg-primary-50 dark:bg-primary-900/20 text-primary-500 items-center justify-center mb-3">
+                                    <i class="fas fa-brain"></i>
+                                </span>
+                                <h3 class="text-base font-semibold text-slate-800 dark:text-slate-100" data-i18n="models_empty_title">还没有添加模型</h3>
+                                <p class="mt-1 text-sm text-slate-500 dark:text-slate-400" data-i18n="models_empty_hint">添加一个模型后，所有专家都会使用它对话。</p>
+                                <button type="button" onclick="openProviderPicker()"
+                                        class="mt-4 inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-primary-500 hover:bg-primary-600 text-white text-sm font-medium">
+                                    <i class="fas fa-plus text-xs"></i><span data-i18n="models_add_vendor">添加模型</span>
                                 </button>
                             </div>
                             <div id="models-loading" class="flex items-center gap-2 py-12 justify-center text-slate-400 dark:text-slate-500 text-sm">
-                                <i class="fas fa-spinner fa-spin text-xs"></i><span>Loading...</span>
+                                <i class="fas fa-spinner fa-spin text-xs"></i><span data-i18n="loading">加载中…</span>
                             </div>
                             <p id="models-status" class="hidden mb-4 text-sm text-red-500"></p>
                             <div id="models-content" class="grid gap-6 hidden">
-                                <section id="providers-content" class="bg-white dark:bg-[#1A1A1A] rounded-xl border border-slate-200 dark:border-white/10 p-5">
-                                    <div id="models-providers-list" class="grid gap-3"></div>
+                                <section id="providers-content" class="bg-white dark:bg-[#1A1A1A] rounded-xl border border-slate-200 dark:border-white/10 overflow-hidden">
+                                    <div class="px-5 py-3 border-b border-slate-100 dark:border-white/5">
+                                        <h3 class="text-sm font-semibold text-slate-700 dark:text-slate-200" data-i18n="models_all_title">全部模型</h3>
+                                    </div>
+                                    <div id="models-providers-list" class="grid gap-2 p-4"></div>
                                 </section>
                             </div>
                         </div>
@@ -1037,68 +1060,92 @@
         </div>
     </div>
 
-    <!-- Provider template picker -->
-    <div id="provider-picker-overlay" class="fixed inset-0 bg-black/50 z-[100] hidden flex items-center justify-center">
-        <div class="bg-white dark:bg-[#1A1A1A] rounded-2xl border border-slate-200 dark:border-white/10 shadow-xl w-full max-w-2xl mx-4 p-6">
-            <div class="flex items-center justify-between mb-5">
-                <h3 class="font-semibold text-slate-800 dark:text-slate-100">选择服务商</h3>
-                <button type="button" onclick="closeProviderPicker()"><i class="fas fa-times"></i></button>
-            </div>
-            <div id="provider-picker" class="provider-picker-grid"></div>
-        </div>
-    </div>
-
-    <!-- Provider credential modal -->
+    <!-- Add model modal -->
     <div id="custom-provider-modal-overlay" class="fixed inset-0 bg-black/50 z-[100] hidden flex items-center justify-center">
         <div class="bg-white dark:bg-[#1A1A1A] rounded-2xl border border-slate-200 dark:border-white/10 shadow-xl
                     w-full max-w-md mx-4">
             <div class="p-6">
-                <div class="flex items-center gap-3 mb-5">
+                <div class="flex items-center gap-3 mb-1.5">
                     <div class="w-10 h-10 rounded-xl bg-primary-50 dark:bg-primary-900/20 flex items-center justify-center flex-shrink-0">
-                        <i class="fas fa-sliders text-primary-500"></i>
+                        <i class="fas fa-plus text-primary-500"></i>
                     </div>
                     <div class="min-w-0 flex-1">
                         <h3 id="custom-provider-modal-title" class="font-semibold text-slate-800 dark:text-slate-100 text-base"></h3>
                     </div>
+                    <button id="custom-provider-modal-close" type="button" aria-label="Close"
+                            class="shrink-0 w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10">
+                        <i class="fas fa-times"></i>
+                    </button>
                 </div>
+                <p class="text-xs text-slate-500 dark:text-slate-400 mb-5" data-i18n="models_add_hint">选择服务商，填入 API Key，测试连接后选择模型。</p>
 
                 <div class="space-y-4">
                     <div>
-                        <label class="block text-sm font-medium text-slate-600 dark:text-slate-400 mb-1.5">Protocol</label>
-                        <select id="custom-provider-protocol" class="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-600 bg-slate-50 dark:bg-white/5 text-sm">
-                            <option value="openai-compatible">OpenAI Compatible</option>
-                        </select>
+                        <div class="flex items-center justify-between mb-1.5">
+                            <label class="block text-sm font-medium text-slate-600 dark:text-slate-400" for="custom-provider-preset" data-i18n="models_provider">供应商</label>
+                            <span class="text-xs text-slate-400" data-i18n="models_protocol_hint">仅支持 OpenAI 兼容协议 API</span>
+                        </div>
+                        <select id="custom-provider-preset"
+                                class="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-600 bg-slate-50 dark:bg-white/5 text-sm text-slate-800 dark:text-slate-100 focus:outline-none focus:border-primary-500 appearance-none"></select>
                     </div>
                     <div>
-                        <label class="block text-sm font-medium text-slate-600 dark:text-slate-400 mb-1.5" data-i18n="models_custom_name">名称</label>
-                        <input id="custom-provider-name" type="text" autocomplete="off" data-1p-ignore data-lpignore="true"
-                               class="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-600
-                                      bg-slate-50 dark:bg-white/5 text-sm text-slate-800 dark:text-slate-100
-                                      focus:outline-none focus:border-primary-500 transition-colors">
-                    </div>
-                    <div>
-                        <label class="block text-sm font-medium text-slate-600 dark:text-slate-400 mb-1.5">API Base</label>
+                        <label class="block text-sm font-medium text-slate-600 dark:text-slate-400 mb-1.5" for="custom-provider-base">API Base</label>
                         <input id="custom-provider-base" type="text"
                                class="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-600
                                       bg-slate-50 dark:bg-white/5 text-sm text-slate-800 dark:text-slate-100
                                       focus:outline-none focus:border-primary-500 font-mono transition-colors"
-                               placeholder="https://...../v1">
+                               placeholder="https://api.example.com/v1">
+                        <p class="mt-1 text-xs text-slate-400" data-i18n="models_base_hint">默认使用所选服务商的地址；使用代理或私有网关时可直接修改。</p>
                     </div>
                     <div>
-                        <label class="block text-sm font-medium text-slate-600 dark:text-slate-400 mb-1.5">API Key</label>
-                        <input id="custom-provider-key" type="text" autocomplete="off" data-1p-ignore data-lpignore="true"
-                               data-i18n-placeholder="models_custom_key_placeholder"
-                               class="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-600
-                                      bg-slate-50 dark:bg-white/5 text-sm text-slate-800 dark:text-slate-100
-                                      focus:outline-none focus:border-primary-500 font-mono transition-colors">
+                        <label class="block text-sm font-medium text-slate-600 dark:text-slate-400 mb-1.5" for="custom-provider-key">API Key</label>
+                        <div class="flex items-start gap-2">
+                            <div class="relative flex-1">
+                                <input id="custom-provider-key" type="password" autocomplete="off" data-1p-ignore data-lpignore="true"
+                                       data-i18n-placeholder="models_custom_key_placeholder"
+                                       class="w-full pl-3 pr-10 py-2 rounded-lg border border-slate-200 dark:border-slate-600
+                                              bg-slate-50 dark:bg-white/5 text-sm text-slate-800 dark:text-slate-100
+                                              focus:outline-none focus:border-primary-500 font-mono transition-colors">
+                                <button id="custom-provider-key-toggle" type="button" aria-label="Show API key"
+                                        class="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600">
+                                    <i class="fas fa-eye"></i>
+                                </button>
+                            </div>
+                            <button id="custom-provider-test" type="button"
+                                    class="shrink-0 px-3 py-2 rounded-lg border border-primary-500 text-primary-500 text-sm font-medium
+                                           hover:bg-primary-50 dark:hover:bg-primary-900/20
+                                           disabled:opacity-40 disabled:cursor-not-allowed"
+                                    data-i18n="models_test_connection">测试连接</button>
+                        </div>
+                        <p id="custom-provider-connection-status" class="mt-1 text-xs text-slate-400" role="status" aria-live="polite"></p>
                     </div>
+                    <div>
+                        <label class="block text-sm font-medium text-slate-600 dark:text-slate-400 mb-1.5" for="custom-provider-model-toggle" data-i18n="models_model">模型名称</label>
+                        <div class="relative">
+                            <button id="custom-provider-model-toggle" type="button"
+                                    class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-600 bg-slate-50 dark:bg-white/5 text-sm text-left text-slate-800 dark:text-slate-100">
+                                <span id="custom-provider-model-label" class="truncate text-slate-400" data-i18n="models_model_waiting">测试连接后选择模型</span>
+                                <i class="fas fa-chevron-down text-slate-400"></i>
+                            </button>
+                            <input id="custom-provider-model" type="hidden">
+                            <div id="custom-provider-model-panel"
+                                 class="hidden absolute z-20 mt-1 w-full rounded-xl border border-slate-200 dark:border-white/10
+                                        bg-white dark:bg-[#1A1A1A] shadow-xl overflow-hidden">
+                                <div class="p-2 border-b border-slate-100 dark:border-white/5">
+                                    <input id="custom-provider-model-search" type="text" autocomplete="off"
+                                           class="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-white/5 text-sm
+                                                  focus:outline-none focus:ring-1 focus:ring-primary-500"
+                                           data-i18n-placeholder="models_model_search_placeholder">
+                                </div>
+                                <div id="custom-provider-model-options" class="max-h-60 overflow-auto py-1"></div>
+                            </div>
+                        </div>
+                        <p id="custom-provider-model-status" class="mt-1 text-xs text-slate-400" data-i18n="models_model_hint"></p>
+                    </div>
+                </div>
                 </div>
             </div>
             <div class="flex items-center justify-between gap-3 px-6 py-4 border-t border-slate-100 dark:border-white/5 rounded-b-2xl">
-                <button id="custom-provider-modal-delete"
-                        class="px-3 py-2 rounded-lg text-sm font-medium text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20
-                               cursor-pointer transition-colors duration-150 hidden"
-                        data-i18n="models_custom_delete">删除</button>
                 <span id="custom-provider-modal-status"
                       role="status" aria-live="polite"
                       class="flex-1 text-xs text-primary-500 opacity-0 transition-opacity duration-300 text-left"></span>
@@ -1111,7 +1158,7 @@
                 <button id="custom-provider-modal-save"
                         class="px-4 py-2 rounded-lg bg-primary-500 hover:bg-primary-600 text-white text-sm font-medium
                                cursor-pointer transition-colors duration-150 disabled:opacity-50 disabled:cursor-not-allowed"
-                        data-i18n="save">保存</button>
+                        data-i18n="models_add_confirm">添加</button>
             </div>
         </div>
     </div>
@@ -1180,43 +1227,6 @@
                     <span data-i18n="agents_soul">Soul</span>
                     <textarea id="agent-form-soul" rows="7" maxlength="20000" data-i18n-placeholder="agents_soul_placeholder" placeholder="描述专家、目标、工作方式和输出要求..."></textarea>
                 </label>
-                <div class="agent-form-grid">
-                    <label class="agent-field">
-                        <span data-i18n="models_provider">服务商</span>
-                        <div id="agent-form-provider" class="cfg-dropdown" tabindex="0">
-                            <div class="cfg-dropdown-selected">
-                                <span class="cfg-dropdown-text"></span>
-                                <i class="fas fa-chevron-down cfg-dropdown-arrow"></i>
-                            </div>
-                            <div class="cfg-dropdown-menu"></div>
-                        </div>
-                    </label>
-                    <label class="agent-field">
-                        <span data-i18n="agents_model">模型</span>
-                        <div id="agent-form-model-dropdown" class="cfg-dropdown agent-model-dropdown">
-                            <div class="cfg-dropdown-selected agent-model-dropdown-selected">
-                                <input id="agent-form-model-name" autocomplete="off"
-                                       placeholder="例如：qwen/qwen3-235b">
-                                <button type="button" class="agent-model-dropdown-toggle"
-                                        aria-label="Show models" aria-expanded="false">
-                                    <i class="fas fa-chevron-down cfg-dropdown-arrow"></i>
-                                </button>
-                            </div>
-                            <div id="agent-model-options" class="cfg-dropdown-menu"></div>
-                        </div>
-                        <small id="agent-model-discovery-status"></small>
-                    </label>
-                    <label class="agent-field">
-                        <span data-i18n="agents_effort">推理强度</span>
-                        <div id="agent-form-effort" class="cfg-dropdown" tabindex="0">
-                            <div class="cfg-dropdown-selected">
-                                <span class="cfg-dropdown-text"></span>
-                                <i class="fas fa-chevron-down cfg-dropdown-arrow"></i>
-                            </div>
-                            <div class="cfg-dropdown-menu"></div>
-                        </div>
-                    </label>
-                </div>
                 <div class="grid md:grid-cols-2 xl:grid-cols-4 gap-4">
                     <div class="agent-capability-panel">
                         <div class="agent-capability-title">

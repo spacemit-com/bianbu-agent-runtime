@@ -13,8 +13,13 @@ execution, and the security boundary around them.
   pages.
 - **Secure by construction.** Tool approval, per-agent capability sync, the
   securityd trust chain and fail-closed production mode are built in.
-- **Models are configuration.** A provider stores connection details only; the
-  model name lives in each agent's own `agent.yaml`.
+- **One global model by default.** An Expert without an explicit model runs on
+  the one model selected in `models/index.yaml`; an Agent record that pins a
+  `provider`/`name` pair uses that pinned selection instead. Each model is an
+  immutable entry that carries its own base URL, API key and model name, so two
+  providers may serve a model with the same name. An Expert that relies on the
+  global model fails Runs with `global_model_required` when the device has no
+  selection, and the console points at the model page.
 - **Built for the edge.** The current release targets SpacemiT K3 (riscv64).
 
 ## Documentation
@@ -69,7 +74,7 @@ bianbu-agent-runtime.service            (one per device, starts at boot)
 | `bianbu_agent/security/` | securityd client, middleware, sandbox, DLP, syscall policy |
 | `bianbu_agent/console/web/` | Bundled web console assets |
 | `bianbu_agent/cli/` | `bianbu-agent` command line |
-| `resources/` | Starter agent, system plugins, models and MCP definitions shipped by the package |
+| `resources/` | Starter agent, system skills and plugins, MCP definitions shipped by the package; model entries stay user-managed |
 | `debian/` | Debian packaging, systemd units, polkit and provisioning scripts |
 
 ### Sessions, runs and events
@@ -119,12 +124,14 @@ terminal.
 ./run.sh
 ```
 
-`run.sh` only prepares the development configuration and then `exec`s the
-source runtime: it exports development defaults, merges
-`config/development.yaml` with the development self-signed security manifest into
-`.bianbu-agent/config-all.yaml`, provisions the starter agent, registers the
-development security identity (both need `sudo`), stops an installed service
-holding the same port, and starts the runtime from the source tree.
+`run.sh` does two things: it prepares the development configuration, then uses `exec` to start Runtime from the source tree.
+
+- It sets default values for the development environment variables. You can override any default by setting the corresponding variable before running the script.
+- It uses `scripts/prepare-development-config.py` to write the merged startup configuration to `.bianbu-agent/config-all.yaml`.
+- It provisions the starter agent.
+- If the configured installed Runtime unit is active, it stops that unit, then starts Runtime from the source directory.
+
+The script uses `sudo` for starter-agent provisioning and to stop the installed unit when it is not already running as root.
 
 Open <http://localhost:9899/chat> for the console.
 
@@ -137,10 +144,12 @@ uv run bianbu-agent --config config/development.yaml model bootstrap-chat
 uv run --locked bianbu-agent --config config/development.yaml
 ```
 
-`model bootstrap-chat` interactively asks for provider connection details and a
-model name, then writes them to the local data directory. It exits immediately
-when a configuration already exists. The runtime generates agent ids of the form
-`com.bianbu.<12 hex characters>` and prints them; every agent can be deleted.
+`model bootstrap-chat` interactively asks for a Provider ID, an OpenAI-compatible
+Base URL, a model name and an API key, then creates the first global model and
+makes it current. It exits immediately when a model is already selected; after
+that, add or switch models from the console's model page. The runtime generates
+agent ids of the form `com.bianbu.<12 hex characters>` and prints them; every
+agent can be deleted.
 
 Source builds and SpacemiT wheels on Linux riscv64 both use Python 3.14. The
 repository's `.python-version` makes `uv` select it, and `uv.lock` pins every
@@ -148,41 +157,51 @@ dependency.
 
 ## Configuration
 
-Only provider connection details are stored globally. The model name is written
-into each agent's `agent.yaml`:
+The model list is global: an Expert without an explicit model runs on the single
+model selected in `models/index.yaml`. Each model is one immutable file that
+carries its own connection details and credential, so two providers may serve a
+model with the same name:
 
 ```text
 models/
-├── openai/
-│   └── provider.yaml
-└── anthropic/
-    └── provider.yaml
+├── index.yaml                      # only the current model id
+└── entries/
+    ├── deepseek__deepseek-chat.yaml
+    └── openrouter__deepseek-chat.yaml
 
-agents/writer/agent.yaml:
-  model:
-    provider: openai
-    name: gpt-5
-    effort: low
+models/entries/deepseek__deepseek-chat.yaml:
+  schema_version: 1
+  id: deepseek__deepseek-chat
+  provider_id: deepseek
+  provider_label: DeepSeek
+  protocol: openai-compatible
+  base_url: https://api.deepseek.com/v1
+  api_key: sk-...
+  model: deepseek-chat
 ```
 
-The runtime resolves exactly the `provider + name` stored on the agent; there is
-no global default provider or model. `effort` is stored with that model
-selection and accepts `off`, `low`, `high` or `max`; omitting it means `low`.
-`provider.yaml` is mode `0600` because it may contain an API key.
+An Expert can carry no model selection, in which case the runtime resolves the
+global current model and fails Runs with `global_model_required` when none is
+selected. Model ids use `<provider_id>__<model>`, and the entries are mode `0600`
+because they may contain an API key.
 
 In an agent configuration, `name` is the call-facing name, while `name_zh` /
 `name_en` are display names for the console and Bibit in their respective
 languages; `description` / `description_zh` are the matching UI summaries and
 fall back to `name` when empty. `description` never enters the LLM context; model
-behaviour is defined by `soul`. New `agent.yaml` files use `schema_version: 2`,
-matching AgentHub's Power format v2; version 1 records remain readable. The agent
-HTTP API uses the same fields and `soul`, and no longer accepts the old
-`instructions` field.
+behaviour is defined by `soul`. An Agent record may also pin a `provider`/`name`
+pair, and such a pinned model keeps its `model.effort` (`off`, `low`, `high` or
+`max`, default `low`); the packaged starter pins nothing. `agent.yaml` uses
+`schema_version: 2`, matching AgentHub's Power format v2; version 1 records load
+as well. The agent HTTP API uses the same fields and `soul`.
 
 ### Data directory
 
 `data_dir` can contain `agents/`, `models/`, `sessions/`, `skills/`, `mcps/`,
-`plugins/`, `workspace/` and `logs/`. Extension roots such as `skills/`, `mcps/`
+`plugins/`, `workspace/` and `logs/`. `models/` holds the shared global model
+list: `index.yaml` records only the current model id, and
+`entries/<provider_id>__<model>.yaml` holds one immutable model entry each.
+Extension roots such as `skills/`, `mcps/`
 and `plugins/` are created on demand by the managers that write them. A
 standalone MCP lives in `mcps/<mcp-id>/`; a bundled plugin lives in
 `plugins/<plugin-id>/` and may contribute hooks, tools, skills, console pages and
@@ -218,8 +237,7 @@ forces approval before anything executes.
 
 After an agent is persisted (the default agent, API-created experts and imported
 `.agent` packages), the runtime registers it with securityd and replaces its
-capabilities, tools, skills, MCP servers and hooks before starting a worker. This
-logical identity registration does not require a per-agent signed manifest. A
+capabilities, tools, skills, MCP servers and hooks before starting a worker. A
 controlled worker lease can still be enabled separately in production. Deleting
 an expert calls securityd's `UnregisterAgent` first and removes the local
 declaration only after that succeeds; a failed unregister keeps the expert and
@@ -315,7 +333,8 @@ notes with upstream revisions and file-level evidence live in
 
 ## Models, tools and MCP
 
-Each agent stores its model in `agent.yaml` and resolves it at run time. The
+Experts without a pinned model use the global current model. An Agent record that
+pins an explicit `provider`/`name` pair uses that pinned selection instead. The
 default engine is LangGraph, but `AgentEngine` is an abstract contract and
 `engine_builder` can inject another implementation; plugin contracts never
 mention LangGraph.
@@ -378,7 +397,7 @@ chroot, container, CI), the packaged `bianbu-runtime` account is kept and the
 unit is not enabled.
 
 Persistent state lives in the service user's `~/.bianbu-agent/`. The console port
-is derived from that account's UID: 9899 for UID 1000, otherwise
+is derived from that account's UID: 9899 for UID ≤ 1000, otherwise
 `9899 + ((uid - 1000) % 55637)`. Host and bwrap workers use system transient
 scopes, and polkit only admits calls originating from
 `bianbu-agent-runtime.service`, so a local session gets no unit management
@@ -406,9 +425,11 @@ order:
 console's Runtime status page shows both. Development can still override the
 configuration with `BIANBU_AGENT_CONFIG=/path/config.yaml`.
 
-Preinstalled agents, skills, plugins, MCP servers and model definitions are
+Preinstalled Agents, skills, plugins and MCP servers are
 shipped by the system package under `/usr/share/bianbu-agent-runtime/` and are
-replaced on upgrade. Built-in tools live in the Python package's
+replaced on upgrade. The package ships no model entries: the global model list
+lives in the service user's `~/.bianbu-agent/models/` and is created by the
+user. Built-in tools live in the Python package's
 `bianbu_agent/tools/`; the default agent's stable instance lives in
 `/var/lib/bianbu-agent-profiles/`. AgentHub installs and edited resources are
 written to `~/.bianbu-agent/`, and a user definition with the same id takes
@@ -416,6 +437,9 @@ precedence. The deployment language setting `deployment.language` supports only
 `zh` (Simplified Chinese) and `en` (English).
 
 ## Build from source
+
+Native riscv64 build and the package/install side effects: see
+[BUILDING.md](BUILDING.md).
 
 ```bash
 uv sync --locked                 # create the locked Python environment

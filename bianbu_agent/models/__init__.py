@@ -101,22 +101,39 @@ class ModelRegistry:
 
     @property
     def has_default_model(self) -> bool:
-        """Whether an Agent without a model falls back to the injected default."""
+        """Whether an Agent without a model has a model it can run on."""
 
-        return self._default is not None
+        return self._default is not None or callable(
+            getattr(self._resolver, "resolve_current_model", None)
+        )
 
     def resolve(self, selected: ChatModel | AgentModel | str | None) -> ChatModel:
+        injected = getattr(self._resolver, "resolve_current_model", None)
         if selected is None or (isinstance(selected, str) and not selected.strip()):
-            if self._default is None:
-                raise ModelResolutionError("agent_model_required")
-            return self._default
+            # The selected global model wins; a directly injected default only
+            # serves callers that keep no catalog (SDK and tests). The packaged
+            # Runtime injects none, so a device without a selected global model
+            # still reports global_model_required.
+            if callable(injected):
+                try:
+                    return injected()
+                except ModelResolutionError:
+                    if self._default is None:
+                        raise
+            if self._default is not None:
+                return self._default
+            raise ModelResolutionError("global_model_required")
         if isinstance(selected, AgentModel):
             resolve_agent_model = getattr(self._resolver, "resolve_agent_model", None)
-            if not callable(resolve_agent_model):
-                raise ModelResolutionError(
-                    f"Agent provider could not be resolved: {selected.provider}"
-                )
-            return resolve_agent_model(selected)
+            if callable(resolve_agent_model):
+                return resolve_agent_model(selected)
+            if self._default is not None:
+                return self._default
+            if callable(injected):
+                return injected()
+            raise ModelResolutionError(
+                f"Agent provider could not be resolved: {selected.provider}"
+            )
         if not isinstance(selected, str):
             return selected
         model_id = selected.strip()
@@ -126,6 +143,7 @@ class ModelRegistry:
         raise ModelResolutionError(f"model could not be resolved: {model_id}")
 
 
+from bianbu_agent.models.catalog import GlobalModelCatalog, GlobalModelEntry
 from bianbu_agent.models.file_store import YAMLModelStore, ModelConfig
 from bianbu_agent.models.file_resolver import YAMLModelResolver
 from bianbu_agent.models.projection import (
@@ -142,6 +160,8 @@ __all__ = [
     "ModelRegistry",
     "ModelResolver",
     "YAMLModelStore",
+    "GlobalModelCatalog",
+    "GlobalModelEntry",
     "ModelConfig",
     "ModelRecordIntegrityError",
     "ModelRecordRollbackError",

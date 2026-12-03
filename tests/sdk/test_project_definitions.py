@@ -16,6 +16,7 @@ from bianbu_agent import (
     RuntimeConfig,
 )
 from bianbu_agent.home import AgentHome
+from bianbu_agent.inventory import CapabilityKind
 from bianbu_agent.agents.manager import AgentManager
 from bianbu_agent.plugins import (
     HookPoint,
@@ -29,7 +30,7 @@ from bianbu_agent.skills import DirectorySkillLoader, SkillPackageManager
 PROJECT_ROOT = Path(__file__).parents[2]
 
 
-def test_starter_agent_names_the_capabilities_it_ships_instead_of_a_wildcard() -> None:
+def test_starter_agent_uses_private_capability_trees_instead_of_a_wildcard() -> None:
     """The packaged Bibit expert declares ids, not `*`.
 
     A wildcard defers the meaning to whatever the Runtime happens to have
@@ -52,28 +53,32 @@ def test_starter_agent_names_the_capabilities_it_ships_instead_of_a_wildcard() -
             encoding="utf-8"
         )
     )["agent"]
-    declared_skills = set(agent["skills"])
+    expert = PROJECT_ROOT / "resources" / "agents" / "com.bianbu.627d97ad908c"
+    # 全机 resources/skills 与 resources/plugins 机制仍保留；本包把默认内容
+    # 迁移到专家私有树，由 Agent 包自动发现并锁定，不再逐项声明。唯一例外是
+    # using-apm：它由全机 skills/ 提供，必须在这里显式引用。
+    assert agent["skills"] == ["using-apm"]
+    assert "plugins" not in agent
     shipped_skills = {
+        path.parent.name
+        for path in (expert / "skills").glob("*/SKILL.md")
+    }
+    shared_skills = {
         path.parent.name
         for path in (PROJECT_ROOT / "resources" / "skills").glob("*/SKILL.md")
     }
     shipped_plugins = {
         path.name
-        for path in (PROJECT_ROOT / "resources" / "plugins").iterdir()
+        for path in (expert / "plugins").iterdir()
         if path.is_dir()
     }
     shipped_mcps: set[str] = set()
-    for plugin in (PROJECT_ROOT / "resources" / "plugins").iterdir():
+    for plugin in (expert / "plugins").iterdir():
         if not (plugin / "mcps").is_dir():
             continue
         shipped_mcps.update(f"{plugin.name}/{server.name}" for server in (plugin / "mcps").iterdir())
 
-    for group, known in (
-        ("tools", set(BUILTIN_MODULES)),
-        ("skills", shipped_skills),
-        ("mcps", shipped_mcps),
-        ("plugins", shipped_plugins),
-    ):
+    for group, known in (("tools", set(BUILTIN_MODULES)), ("mcps", shipped_mcps)):
         selectors = agent[group]
         assert "*" not in selectors, f"starter Agent {group} must name ids, not a wildcard"
         if group != "mcps":
@@ -81,19 +86,13 @@ def test_starter_agent_names_the_capabilities_it_ships_instead_of_a_wildcard() -
         unknown = sorted(set(selectors) - known)
         assert not unknown, f"starter Agent {group} declares capabilities this checkout lacks: {unknown}"
 
-    selected_plugins = set(agent["plugins"])
-    assert selected_plugins
-    for group in ("mcps", "skills", "tools"):
-        for selector in agent[group]:
-            owner = selector.split("/", 1)[0] if "/" in selector else selector
-            assert owner not in selected_plugins, (
-                f"starter Agent {group} names {selector}, which the selected "
-                f"Plugin {owner} already brings"
-            )
-
-    # The preset skills are fixed on every Expert; the starter still names them
-    # so its own declaration is complete on its own.
-    assert "using-apm" in declared_skills
+    assert shipped_plugins == {
+        "bianbu.bibit.intent", "bianbu.memory", "bianbu.security",
+    }
+    # using-apm is a device-wide preset Skill: every Expert needs it to install
+    # its own Powers, so it lives in the shared tree instead of this package.
+    assert "using-apm" in shared_skills
+    assert "using-apm" not in shipped_skills
 
 
 @pytest.mark.asyncio
@@ -113,7 +112,7 @@ async def test_packaged_expert_materializes_the_mcps_its_plugins_own() -> None:
     ).spec
     shipped = {
         f"{plugin.name}/{server.name}": SimpleNamespace(owner_plugin_id=plugin.name)
-        for plugin in (PROJECT_ROOT / "resources" / "plugins").iterdir()
+        for plugin in (PROJECT_ROOT / "resources" / "agents" / "com.bianbu.627d97ad908c" / "plugins").iterdir()
         if (plugin / "mcps").is_dir()
         for server in (plugin / "mcps").iterdir()
     }
@@ -124,7 +123,9 @@ async def test_packaged_expert_materializes_the_mcps_its_plugins_own() -> None:
         "bianbu.memory/memory",
     }
     generation = SimpleNamespace(
-        plugins={plugin: object() for plugin in spec.plugins},
+        plugins={plugin: object() for plugin in {
+            "bianbu.bibit.intent", "bianbu.memory", "bianbu.security",
+        }},
         tools={
             name: SimpleNamespace(plugin_id=None, spec=SimpleNamespace(metadata={}))
             for name in spec.tools
@@ -135,22 +136,39 @@ async def test_packaged_expert_materializes_the_mcps_its_plugins_own() -> None:
         },
         hooks={},
         mcps={**shipped, "mcp.elsewhere/server": SimpleNamespace(owner_plugin_id=None)},
+        capability_catalog=SimpleNamespace(
+            mcp_sources={},
+            plugin_sources={},
+            private_owners={
+                (CapabilityKind.PLUGIN, "bianbu.bibit.intent"): spec.id,
+                (CapabilityKind.PLUGIN, "bianbu.memory"): spec.id,
+                (CapabilityKind.PLUGIN, "bianbu.security"): spec.id,
+                (CapabilityKind.MCP, "bianbu.memory/memory"): spec.id,
+                (CapabilityKind.MCP, "bianbu.bibit.intent/bibit-readonly"): spec.id,
+                (CapabilityKind.MCP, "bianbu.bibit.intent/bibit-control"): spec.id,
+                (CapabilityKind.MCP, "bianbu.bibit.intent/bibit-admin"): spec.id,
+            },
+        ),
         mcp_tools={},
     )
     manager = AgentManager(
         store=InMemoryAgentRegistry((spec,)),
-        model_registry=SimpleNamespace(resolve=lambda model: model),
+        model_registry=SimpleNamespace(
+            resolve=lambda model: model, has_default_model=True,
+        ),
         generation_provider=lambda: generation,
     )
 
     materialized = await manager.materialize(spec.id, generation)
 
     assert set(materialized.mcps) == set(shipped)
-    assert set(materialized.plugins) == set(spec.plugins)
+    assert set(materialized.plugins) == {
+        "bianbu.bibit.intent", "bianbu.memory", "bianbu.security",
+    }
 
 
 def test_tracked_plugins_and_hooks_use_convention_only_definitions() -> None:
-    plugins = PROJECT_ROOT / "resources" / "plugins"
+    plugins = PROJECT_ROOT / "resources" / "agents" / "com.bianbu.627d97ad908c" / "plugins"
     assert {path.name for path in plugins.iterdir() if path.is_dir()} == {
         "bianbu.bibit.intent",
         "bianbu.memory",
@@ -170,23 +188,26 @@ def test_tracked_project_home_contains_valid_actual_capability_definitions(tmp_p
     home = AgentHome(tmp_path / "user").prepare()
     monkeypatch.setenv("BIANBU_SYSTEM_RESOURCE_ROOT", str(PROJECT_ROOT / "resources"))
 
-    skills = [path for path in (PROJECT_ROOT / "resources/skills").iterdir() if path.is_dir()]
-    for root in skills:
+    expert = PROJECT_ROOT / "resources" / "agents" / "com.bianbu.627d97ad908c"
+    skills = [path for path in (expert / "skills").iterdir() if path.is_dir()]
+    shared = [path for path in (PROJECT_ROOT / "resources" / "skills").iterdir() if path.is_dir()]
+    for root in (*skills, *shared):
         DirectorySkillLoader.inspect(root)
 
+    expert_plugins = (PROJECT_ROOT / "resources" / "agents" / "com.bianbu.627d97ad908c" / "plugins")
+    shutil.copytree(expert_plugins, home.plugins_dir, dirs_exist_ok=True)
     plugins = PluginInstaller(home).list()
     from bianbu_agent.tools.builtins import BUILTIN_MODULES, inspect_builtin
     assert len(BUILTIN_MODULES) == 34
     for name in BUILTIN_MODULES:
         assert inspect_builtin(name).source_path.is_file()
     # 计数是刻意写死的绊线：新增/删除随包技能时必须显式改这里。
-    # 9 = 9 个随包技能。plugin-creator 已于 2026-09-21 删除：插件目录与清单由
-    # APM/插件管理界面和 Codex 侧的 plugin-creator 覆盖，Runtime 不再随包一个
-    # 本地脚手架 Skill。第三方 Power（spacemit-power、superpowers）自 2026-09-29
-    # 起不再随包，用户按需从 AgentHub 装到 ~/.bianbu-agent/plugins/。
-    assert len(skills) == 9
-    assert len(SkillPackageManager(home).list()) == len(skills)
-    assert all(SkillPackageManager(home).verify(path.name) for path in skills)
+    # 8 = 默认专家私有技能；using-apm 是全机共享的 preset 技能，单独计数。
+    # plugin-creator 已于 2026-09-21 删除：插件目录与清单由 APM/插件管理界面和
+    # Codex 侧的 plugin-creator 覆盖，Runtime 不再随包一个本地脚手架 Skill。
+    # 第三方 Power（spacemit-power、superpowers）自 2026-09-29 起不再随包。
+    assert len(skills) == 8
+    assert [path.name for path in shared] == ["using-apm"]
     assert {plugin.id for plugin in plugins} == {
         "bianbu.bibit.intent",
         "bianbu.memory",
@@ -223,7 +244,8 @@ def test_tracked_starter_agent_template_is_valid() -> None:
         manifest.spec.mcps,
         manifest.spec.plugins,
     ))
-    assert "using-apm" in manifest.spec.skills
+    # using-apm is shared, so it is the one Skill the starter names.
+    assert manifest.spec.skills == ("using-apm",)
     assert "read_file" in manifest.spec.tools
     assert manifest.spec.metadata.get("avatar") == "🤖"
 
@@ -242,7 +264,7 @@ async def test_bundled_hooks_run_from_installed_plugin_members(
     monkeypatch.setenv("BIANBU_AGENT_MEMORY_ENABLED", "false")
     home = AgentHome(tmp_path / ".bianbu-agent").prepare()
     shutil.copytree(
-        PROJECT_ROOT / "resources" / "plugins",
+        PROJECT_ROOT / "resources" / "agents" / "com.bianbu.627d97ad908c" / "plugins",
         home.plugins_dir,
         dirs_exist_ok=True,
     )
@@ -269,11 +291,14 @@ async def test_bundled_hooks_run_from_installed_plugin_members(
 
     async with sdk:
         generation = sdk.plugin_runtime.current_generation
-        assert set(generation.plugins) == {
+        # Managed MCP servers register their own runtime plugin ids in the
+        # same generation, so assert the bundled Plugins are present instead
+        # of pinning the exact set.
+        assert {
             "bianbu.bibit.intent",
             "bianbu.memory",
             "bianbu.security",
-        }
+        } <= set(generation.plugins)
         common = {
             "run_id": "run-1",
             "session_id": "session-1",

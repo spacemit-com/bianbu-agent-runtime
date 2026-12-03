@@ -840,6 +840,16 @@ class PluginInstaller:
                 return target
         return self._home.plugins_dir / normalized_id
 
+    def package_roots(self, plugin_id: str) -> tuple[Path, ...]:
+        """Every readable tree that may declare a Plugin with this ID."""
+
+        normalized_id = CapabilityInstaller._validate_id(plugin_id)
+        roots = tuple(
+            root / normalized_id for root in reversed(self._read_roots())
+            if (root / normalized_id).exists()
+        )
+        return roots or (self._home.plugins_dir / normalized_id,)
+
     def assert_deletable(self, plugin_id: str) -> None:
         normalized_id = CapabilityInstaller._validate_id(plugin_id)
         if (self._read_roots()[0] / normalized_id).exists():

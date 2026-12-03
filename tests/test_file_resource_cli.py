@@ -75,11 +75,16 @@ runpy.run_module('bianbu_agent.cli', run_name='__main__')
     assert run('session', 'show', 'example')['title'] == 'Example'
     assert run('session', 'remove', 'example') == {'deleted': True}
     assert run('agent', 'remove', 'Example') == {'deleted': True}
-    assert run('model', 'create', 'local', 'local', 'example')['id'] == 'local'
-    assert run('model', 'list')[0]['id'] == 'local'
-    assert run('model', 'show', 'local')['id'] == 'local'
-    assert run('model', 'remove', 'local') == {'deleted': True}
-    run('model', 'bootstrap-chat', code=2)  # no TTY: prompt exits immediately
+    assert run('model', 'create', 'local', 'local', 'example')['id'] == 'local__example'
+    assert run('model', 'list')[0]['id'] == 'local__example'
+    assert run('model', 'show', 'local__example')['id'] == 'local__example'
+    # The first model is also the current one; removing it clears the
+    # selection instead of being refused.
+    assert run('model', 'remove', 'local__example') == {'deleted': True}
+    assert run('model', 'list') == []
+    # With nothing selected there is no interactive terminal here, so the
+    # bootstrap prompt exits instead of creating a model.
+    run('model', 'bootstrap-chat', code=2)
 
     for resource, name, file, content in (
         ('skill', 'example.skill', 'SKILL.md', '---\nname: example.skill\ndescription: Offline example\n---\nInstructions\n'),

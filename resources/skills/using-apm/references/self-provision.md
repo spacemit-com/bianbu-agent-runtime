@@ -7,21 +7,6 @@ Bibit is the only Agent where such an identity file exists, so it is the only Ag
 Power dependencies and the only target this flow installs for. For `codex`, `claude-code` and
 `hermes-agent`, keep using the user-driven flow in the [CLI reference](cli.md).
 
-Every expert the Runtime serves gets this handbook and a `## Power Dependencies` section in its context. That
-section names the Skills, MCP servers and Plugins resolved for this session; it does not report what is missing.
-The execution mode is stated in `## Platform Context` (`host`, `sandbox`, or `unknown` when the process was not
-started by the Runtime). A declared Power that is missing never stops the expert from running: closing that gap
-is what this flow is for.
-
-### Runtime: the sandbox cannot install
-
-A Worker started in `sandbox` mode mounts the Agent data root read-only and does not give the process the
-device's `HOME`, so APM cannot even create its catalog lock there: `apm list`, `apm search` and `apm install`
-all fail, however the execution mode is labelled in your context. Do not retry them or work around them.
-Report the missing Power by its exact name and tell the user to add it on the device (AgentHub or the
-Console) before the task can use it. The recipe below applies to `host` Workers and to a shell that runs
-outside the Runtime (for example the user's own terminal).
-
 ## Detect the gap
 
 | Signal | Meaning |
@@ -35,8 +20,7 @@ Read your own identity declaration from the `agent.yaml` of the expert you are r
 root (default `~/.bianbu-agent/agents/<name>/agent.yaml`, overridden by `BIANBU_AGENT_HOME`; the runtime may point
 `data_dir` elsewhere). If the session does not make your own identity or the data root identifiable,
 ask the user instead of guessing: do not install on a guess. Reading the installed `agents/` directory is fine;
-editing it is not. `## Power Dependencies` lists resolved names, not the declaration, so read `agent.yaml` when
-you need to know what was declared.
+editing it is not.
 
 Installed Skills and Plugins sit in the same root (`<root>/skills/<name>`, `<root>/plugins/<name>`), so a
 declared dependency that is missing there is missing for this session too. Bibit's MCP server definitions live
@@ -86,11 +70,6 @@ apm list <name> --installed --agent bibit --type <type> --json
 - `unchanged` means the requested version was already installed; treat it as satisfied and do not retry.
 - Verify against the installed record. An installation record does not prove that the capability runs.
 - If an install was interrupted, run `apm fix`; do not delete manifests or unlock by hand.
-- A Skill you install is available immediately. An MCP server or Plugin you install becomes available on
-  your next turn, because the Runtime rebuilds the file-backed host between runs. Say which of the two
-  the user should expect instead of retrying a call that cannot work yet in this turn.
-- Without a command Tool such as `terminal` you cannot run `apm` at all. Report the gap and the exact
-  command the user can run; never claim you installed something you did not.
 
 ## Guardrails
 

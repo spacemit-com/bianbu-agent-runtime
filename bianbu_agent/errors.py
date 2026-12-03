@@ -20,6 +20,9 @@ class ModelRecordIntegrityError(ModelResolutionError):
     """Raised when a Model record mutation would break required references."""
 
 
+class ActiveModelInUseError(ModelRecordIntegrityError):
+    """Raised when the current global model would be deleted."""
+
 class ModelRecordRollbackError(BianbuAgentError):
     """Raised when a Model record batch cannot fully restore old records."""
 
@@ -110,6 +113,7 @@ class PluginResolutionError(BianbuAgentError, ValueError):
 
 __all__ = [
     "AgentValidationError",
+    "ActiveModelInUseError",
     "BianbuAgentError",
     "CapabilityNotFoundError",
     "ModelRecordIntegrityError",

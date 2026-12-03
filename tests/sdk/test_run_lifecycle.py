@@ -45,6 +45,58 @@ from bianbu_agent.sessions import SessionInboxMessage
 from bianbu_agent.tools.runtime import ToolExecutionScope, ToolRuntime
 
 
+@pytest.mark.asyncio
+async def test_missing_document_in_new_session_never_calls_model(tmp_path):
+    calls = []
+    class Engine:
+        async def stream(self, prompt, **kwargs):
+            calls.append(prompt)
+            yield RunEvent("token", {"text": "unexpected"})
+    generation = SimpleNamespace(id=91, tools={}, skills={})
+    async def hooks(*args, **kwargs):
+        return ContextPatch()
+    generation.run_hooks = hooks
+    store = SQLiteRunStore(tmp_path / "runs.sqlite3")
+    await store.open()
+    manager = RunManager(plugin_manager=Plugins(generation, []), agent_manager=Agents(),
+        model_registry=ModelRegistry(default_model=Model("default"), models={"fast": Model("fast")}),
+        engine_builder=lambda *_: Engine(), store=store)
+    try:
+        result = await (await manager.run("new-session", "总结这份文档的三个重点。")).wait()
+        assert result.content == "请上传文档或提供文件路径，我才能总结其重点。"
+        assert result.metadata["task_status"] == "awaiting_input"
+        assert not calls
+    finally:
+        await manager.close()
+        await store.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("error", [TimeoutError("trace timed out"), ConnectionError("transport closed")])
+async def test_network_failure_keeps_already_published_answer(tmp_path, error):
+    class Engine:
+        async def stream(self, prompt, **kwargs):
+            yield RunEvent("token", {"text": "网关查询已有结果。"})
+            raise error
+    generation = SimpleNamespace(id=91, tools={}, skills={})
+    async def hooks(*args, **kwargs):
+        return ContextPatch()
+    generation.run_hooks = hooks
+    store = SQLiteRunStore(tmp_path / "runs.sqlite3")
+    await store.open()
+    manager = RunManager(plugin_manager=Plugins(generation, []), agent_manager=Agents(),
+        model_registry=ModelRegistry(default_model=Model("default"), models={"fast": Model("fast")}),
+        engine_builder=lambda *_: Engine(), store=store)
+    try:
+        result = await (await manager.run("session", "分析网络变慢")).wait()
+        assert result.status == "failed"
+        assert result.content == "网关查询已有结果。"
+        assert result.metadata["task_status"] == "partial"
+    finally:
+        await manager.close()
+        await store.close()
+
+
 @dataclass
 class Model:
     model: str
@@ -86,6 +138,8 @@ class HookSelectedAgents:
 
 
 class StructuredResolver:
+    def resolve_current_model(self):
+        return Model("global-current")
     def resolve_agent_model(self, selected):
         return Model(selected.name)
 
@@ -1792,6 +1846,57 @@ async def test_failed_run_persists_the_exception_in_the_operational_log(
         "RuntimeError: ahandle_event() argument after ** must be a mapping"
     )
     assert failures[0]["session_id"] == "session"
+
+
+@pytest.mark.asyncio
+async def test_model_less_run_answers_local_command_from_before_run_hook(
+    tmp_path: Path,
+) -> None:
+    """No API Key must not disable local device commands."""
+
+    class ModelLessAgents:
+        async def materialize(self, agent_id, generation, **kwargs):
+            del generation, kwargs
+            return AgentSpec(id=agent_id or "default", name="Agent", model=None)
+
+    generation = SimpleNamespace(id=93, tools={}, skills={})
+
+    async def run_hooks(point, context, **_kwargs):
+        if point is HookPoint.BEFORE_RUN and context.request == "打开浏览器":
+            return ContextPatch(
+                direct_reply="已打开浏览器。",
+                metadata={"route": "local", "reason": "handled"},
+            )
+        return ContextPatch()
+
+    generation.run_hooks = run_hooks
+    store = SQLiteRunStore(tmp_path / "runs.sqlite3")
+    await store.open()
+    manager = RunManager(
+        plugin_manager=Plugins(generation, []),
+        agent_manager=ModelLessAgents(),
+        model_registry=ModelRegistry(default_model=None),
+        engine_builder=lambda *_: pytest.fail("no engine without a model"),
+        store=store,
+    )
+    try:
+        local = await (
+            await manager.run("local-session", "打开浏览器", request_id="local-run")
+        ).wait()
+        blocked = await (
+            await manager.run("chat-session", "你好", request_id="chat-run")
+        ).wait()
+    finally:
+        await manager.close()
+        await store.close()
+
+    assert local.status == "completed"
+    assert local.content == "已打开浏览器。"
+    assert local.metadata["route"] == "local"
+    assert blocked.status == "failed"
+    assert blocked.error is not None
+    assert blocked.error.code == "global_model_required"
+    assert "API Key" in blocked.error.message
 
 
 @pytest.mark.asyncio

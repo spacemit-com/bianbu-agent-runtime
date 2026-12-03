@@ -19,8 +19,9 @@ import time
 import pytest
 
 import http.client
+from tests.expert_resource_paths import starter_plugin
 
-LIB = Path(__file__).resolve().parents[3] / "resources/plugins/bianbu.bibit.intent/lib"
+LIB = starter_plugin("bianbu.bibit.intent") / "lib"
 
 
 def _load_client():

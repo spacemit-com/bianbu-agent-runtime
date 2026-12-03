@@ -7,10 +7,11 @@ import sys
 from types import SimpleNamespace
 
 import pytest
+from tests.expert_resource_paths import starter_plugin
 
 
 PROJECT_ROOT = Path(__file__).parents[2]
-PLUGIN_ROOT = PROJECT_ROOT / "resources/plugins/bianbu.security"
+PLUGIN_ROOT = starter_plugin("bianbu.security")
 
 
 def _bridge_module():

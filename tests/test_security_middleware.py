@@ -5,6 +5,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from bianbu_agent.security import security_middleware as middleware
+from tests.expert_resource_paths import starter_plugin
 
 
 def _tool_request(
@@ -186,7 +187,7 @@ def test_security_disabled_does_not_ask_securityd(monkeypatch):
 
 def test_securityd_confirm_precheck_without_context_still_blocks_deny(monkeypatch):
     """Missing LangGraph context must not turn an explicit DENY into approval."""
-    plugin_home = Path(__file__).parents[1] / "resources" / "plugins" / "bianbu.security"
+    plugin_home = starter_plugin("bianbu.security")
     monkeypatch.setenv("BIANBU_SECURITY", "1")
     monkeypatch.setenv("BIANBU_AGENT_ID", "com.bianbu.agent")
     monkeypatch.setattr(middleware, "_plugin_lib_path", lambda: str(plugin_home))
@@ -205,12 +206,7 @@ def test_securityd_confirm_precheck_does_not_reuse_stale_decision(
 ):
     """WebUI policy changes must affect the next Runtime tool call immediately."""
 
-    plugin_home = (
-        __import__("pathlib").Path(__file__).parents[1]
-        / "resources"
-        / "plugins"
-        / "bianbu.security"
-    )
+    plugin_home = starter_plugin("bianbu.security")
     monkeypatch.setenv("BIANBU_SECURITY", "1")
     monkeypatch.delenv("COM_BIANBU_AGENT_ID", raising=False)
     monkeypatch.delenv("BIANBU_WORKER_AGENT_ID", raising=False)
@@ -275,7 +271,7 @@ def test_yolo_allow_decision_skips_runtime_hitl(monkeypatch):
 
 def test_yolo_skips_hitl_for_unmapped_skill_view(monkeypatch):
     """YOLO must also bypass the conservative unmapped-tool confirmation."""
-    plugin_home = Path(__file__).parents[1] / "resources" / "plugins" / "bianbu.security"
+    plugin_home = starter_plugin("bianbu.security")
     monkeypatch.setenv("BIANBU_SECURITY", "1")
     monkeypatch.setenv("BIANBU_AGENT_ID", "com.bianbu.agent")
     monkeypatch.setattr(middleware, "_plugin_lib_path", lambda: str(plugin_home))
@@ -291,12 +287,7 @@ def test_yolo_skips_hitl_for_unmapped_skill_view(monkeypatch):
 def test_securityd_deny_precheck_raises_before_tool_execution(monkeypatch):
     """An explicit securityd DENY must not be treated as no approval needed."""
 
-    plugin_home = (
-        __import__("pathlib").Path(__file__).parents[1]
-        / "resources"
-        / "plugins"
-        / "bianbu.security"
-    )
+    plugin_home = starter_plugin("bianbu.security")
     monkeypatch.setenv("BIANBU_SECURITY", "1")
     monkeypatch.delenv("COM_BIANBU_AGENT_ID", raising=False)
     monkeypatch.delenv("BIANBU_WORKER_AGENT_ID", raising=False)

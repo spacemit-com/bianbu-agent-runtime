@@ -45,7 +45,7 @@ def test_model_registry_resolves_structured_agent_model_without_default() -> Non
 def test_model_registry_rejects_missing_agent_model_without_default() -> None:
     registry = ModelRegistry(default_model=None, resolver=Resolver())
 
-    with pytest.raises(ModelResolutionError, match="agent_model_required"):
+    with pytest.raises(ModelResolutionError, match="global_model_required"):
         registry.resolve(None)
 
 
@@ -271,53 +271,45 @@ def test_model_registry_applies_explicit_alias_resolver_and_default_precedence()
     assert registry.resolve("fast") is fast
     with pytest.raises(ModelResolutionError, match="remote"):
         registry.resolve("remote")
+    # Model-less Agents follow the global model list; an injected default is
+    # not a stand-in for a selected global model.
     assert registry.resolve(None) is default
     with pytest.raises(ModelResolutionError, match="missing"):
         registry.resolve("missing")
 
 
 @pytest.mark.asyncio
-async def test_yaml_model_store_groups_provider_and_models_in_yaml_files(
+async def test_global_model_catalog_keeps_one_file_per_model_and_a_current_pointer(
     tmp_path: Path,
 ) -> None:
-    store = YAMLModelStore(tmp_path / "models")
+    from bianbu_agent.models.catalog import GlobalModelCatalog
+
+    store = GlobalModelCatalog(tmp_path / "models")
     await store.open()
-    await store.create(ModelConfig(
-        id="provider-openai",
-        provider="openai",
-        model="credential",
-        base_url="https://api.example.test/v1",
-        parameters={"record_kind": "provider_credential", "api_key": "secret"},
-    ))
-    await store.create(ModelConfig(
-        id="capability-chat",
-        provider="openai",
-        model="saved-chat",
-        parameters={"capability": "chat"},
-    ))
+    await store.create(
+        provider_id="openai", provider_label="OpenAI",
+        base_url="https://api.example.test/v1", api_key="secret", model="saved-chat",
+    )
     registry = ModelRegistry(
-        default_model=FakeModel("environment-default"),
+        default_model=None,
         resolver=YAMLModelResolver(tmp_path / "models"),
     )
 
     selected = registry.resolve(None)
-    explicit = YAMLModelResolver(tmp_path / "models").resolve_capability("chat")
 
-    assert selected.model == "environment-default"
-    assert explicit is not None
-    assert explicit.model == "saved-chat"
-    assert explicit.provider_id == "openai"
-    assert explicit.base_url == "https://api.example.test/v1"
-    assert explicit.api_key == "secret"
-    provider_path = tmp_path / "models" / "openai" / "provider.yaml"
-    model_path = tmp_path / "models" / "openai" / "saved-chat.yaml"
-    assert provider_path.is_file()
+    assert selected.model == "saved-chat"
+    assert selected.provider_id == "openai"
+    assert selected.base_url == "https://api.example.test/v1"
+    assert selected.api_key == "secret"
+    index_path = tmp_path / "models" / "index.yaml"
+    model_path = tmp_path / "models" / "entries" / "openai__saved-chat.yaml"
+    assert index_path.is_file()
     assert model_path.is_file()
-    assert yaml.safe_load(provider_path.read_text(encoding="utf-8"))["id"] == (
-        "provider-openai"
-    )
     assert yaml.safe_load(model_path.read_text(encoding="utf-8"))["id"] == (
-        "capability-chat"
+        "openai__saved-chat"
+    )
+    assert yaml.safe_load(index_path.read_text(encoding="utf-8"))["current_model"] == (
+        "openai__saved-chat"
     )
     assert not tuple((tmp_path / "models").rglob("*.json"))
 

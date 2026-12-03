@@ -52,17 +52,24 @@ grep -qx 'ExecStartPre=+/usr/bin/install -d -m 2770 -o root -g bianbu-agent /run
 ! grep -q '^ReadWritePaths=' "$unit"
 ! grep -q '/opt/bibit-intent' "$unit"
 test -r /usr/share/bianbu-agent-runtime/config.yaml
-test -r /usr/share/bianbu-agent-runtime/plugins/bianbu.bibit.intent/mcps/bibit-readonly/mcp.json
-test -r /usr/share/bianbu-agent-runtime/plugins/bianbu.bibit.intent/mcps/bibit-control/mcp.json
-test -r /usr/share/bianbu-agent-runtime/plugins/bianbu.bibit.intent/mcps/bibit-admin/mcp.json
-test ! -e /usr/share/bianbu-agent-runtime/plugins/bianbu.bibit.intent/mcps/bibit-intent
+started_agent=/usr/share/bianbu-agent-runtime/agents/com.bianbu.627d97ad908c
+test -r "$started_agent/plugins/bianbu.bibit.intent/mcps/bibit-readonly/mcp.json"
+test -r "$started_agent/plugins/bianbu.bibit.intent/mcps/bibit-control/mcp.json"
+test -r "$started_agent/plugins/bianbu.bibit.intent/mcps/bibit-admin/mcp.json"
+test ! -e "$started_agent/plugins/bianbu.bibit.intent/mcps/bibit-intent"
 test ! -e /usr/share/bianbu-agent-runtime/mcps/bibit-intent
 test ! -e /usr/share/bianbu-agent-runtime/security-manifest
-test -r /usr/share/bianbu-agent-runtime/models/custom-bibit/provider.yaml
+test ! -e /usr/share/bianbu-agent-runtime/models/custom-bibit/provider.yaml
+test ! -e /usr/share/bianbu-agent-runtime/models/index.yaml
 test ! -e /usr/share/bianbu-agent-runtime/default-profile
-test -d /usr/share/bianbu-agent-runtime/plugins/bianbu.bibit.intent
-test -r /usr/share/bianbu-agent-runtime/plugins/bianbu.bibit.intent/plugin.yaml
-test ! -e /usr/share/bianbu-agent-runtime/plugins/bianbu.bibit.intent/tools/intent_classify
+test -d "$started_agent/plugins/bianbu.bibit.intent"
+test -r "$started_agent/plugins/bianbu.bibit.intent/plugin.yaml"
+test ! -e "$started_agent/plugins/bianbu.bibit.intent/tools/intent_classify"
+test -r /usr/share/bianbu-agent-runtime/skills/using-apm/SKILL.md
+test -d /usr/share/bianbu-agent-runtime/mcps
+test -d /usr/share/bianbu-agent-runtime/models
+test -d /usr/share/bianbu-agent-runtime/plugins
+test -d /usr/share/bianbu-agent-runtime/skills
 test ! -e /usr/share/applications/bianbu-agent.desktop
 test ! -e /usr/share/icons/hicolor/512x512/apps/bianbu-agent.jpg
 
@@ -120,11 +127,9 @@ rm -rf "$test_home/.bianbu-agent/mcps/user-owned"
 "$python" -c '
 import sys, yaml
 document = yaml.safe_load(open(sys.argv[1], encoding="utf-8"))
-assert document["agent"]["model"] == {"provider": "custom:bibit", "name": "deepseek-flash"}
+assert "model" not in document["agent"]
+assert "model" not in document["agent"]
 ' "$starter_agent"
-grep -q '^provider: custom:bibit$' "$resources/models/custom-bibit/provider.yaml"
-grep -q '^  api_key: sk-' "$resources/models/custom-bibit/provider.yaml"
-test "$(stat -c '%a' "$resources/models/custom-bibit/provider.yaml")" = 644
 
 HOME="$test_home" BIANBU_AGENT_CONFIG="$config" \
     bianbu-agent mcp add smoke --command /bin/true >"$test_home/mcp-add.json"

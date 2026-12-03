@@ -551,11 +551,6 @@ def _sync_components(
     previous: dict[str, list[str]],
     current: dict[str, list[str]],
 ) -> None:
-    for component_id in RETIRED_MCP_IDS:
-        _backup_component(root, digest, "mcps", component_id, None)
-        _remove_entry(root / "mcps" / component_id)
-        previous = {**previous, "mcps": [item for item in previous.get("mcps", [])
-                                        if item != component_id]}
     staging = Path(tempfile.mkdtemp(prefix="profile-", dir=root / ".staging"))
     try:
         for kind, component_ids in current.items():
@@ -713,6 +708,7 @@ def provision(resource_root: Path, home: Path, uid: int | None = None) -> Provis
                 archive_user_starter(root, system_id)
             shipped = starter_digest
             agent_changed = True
+        previous = _retire_components(root, digest, previous)
         if state.get("profile_digest") == digest and not agent_changed:
             return ProvisionResult(config_changed or agent_changed, digest)
         _sync_components(resources, root, digest, previous, current)
@@ -727,6 +723,32 @@ def provision(resource_root: Path, home: Path, uid: int | None = None) -> Provis
             },
         )
         return ProvisionResult(True, digest)
+
+
+def _retire_components(
+    root: Path,
+    digest: str,
+    previous: dict[str, list[str]],
+) -> dict[str, list[str]]:
+    """Remove capabilities the package no longer publishes.
+
+    A retired component has to disappear on every start, not only when the
+    packaged profile digest changes: a copy can reappear after an upgrade or a
+    manual install while the rest of the profile is already current.  Back it
+    up first so the removal stays inspectable.
+    """
+
+    for component_id in RETIRED_MCP_IDS:
+        _backup_component(root, digest, "mcps", component_id, None)
+        _remove_entry(root / "mcps" / component_id)
+        previous = {
+            **previous,
+            "mcps": [
+                item for item in previous.get("mcps", [])
+                if item != component_id
+            ],
+        }
+    return previous
 
 
 def _parser() -> argparse.ArgumentParser:

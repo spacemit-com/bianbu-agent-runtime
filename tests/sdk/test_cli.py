@@ -9,6 +9,7 @@ import pytest
 import yaml
 
 from bianbu_agent import AgentHome, AgentManifest, AgentModel, YAMLModelStore, ModelConfig
+from bianbu_agent.models.catalog import GlobalModelCatalog
 from bianbu_agent.plugins import PluginInstaller
 from bianbu_agent.cli import build_parser, main_async
 
@@ -39,24 +40,15 @@ async def test_runtime_cli_model_reads_redact_stored_credentials(
     action: str,
 ) -> None:
     config_path, home = _config(tmp_path)
-    store = YAMLModelStore(home.models_dir)
+    store = GlobalModelCatalog(home.models_dir)
     await store.open()
     try:
         await store.create(
-            ModelConfig(
-                id="provider-synthetic",
-                provider="synthetic",
-                model="credential",
-                base_url=(
-                    "https://user:password@models.example.test/v1?access=query#private"
-                ),
-                parameters={
-                    "record_kind": "provider_credential",
-                    "api_key": "synthetic-secret",
-                    "authorization": "synthetic-authorization",
-                    "unknown": "synthetic-unknown",
-                },
-            )
+            provider_id="synthetic",
+            provider_label="Synthetic",
+            base_url="https://models.example.test/v1",
+            api_key="synthetic-secret",
+            model="chat",
         )
     finally:
         await store.close()
@@ -71,7 +63,7 @@ async def test_runtime_cli_model_reads_redact_stored_credentials(
         action,
     ]
     if action == "show":
-        command.append("provider-synthetic")
+        command.append("synthetic__chat")
     completed = subprocess.run(
         command,
         cwd=Path(__file__).resolve().parents[2],
@@ -83,18 +75,13 @@ async def test_runtime_cli_model_reads_redact_stored_credentials(
     assert completed.returncode == 0, completed.stderr
     for sentinel in (
         "synthetic-secret",
-        "synthetic-authorization",
-        "synthetic-unknown",
-        "user",
-        "password",
-        "query",
     ):
         assert sentinel not in completed.stdout
         assert sentinel not in completed.stderr
     payload = json.loads(completed.stdout)
     projected = payload[0] if action == "list" else payload
-    assert projected["base_url"] == "https://models.example.test/v1"
-    assert projected["parameters"] == {"record_kind": "provider_credential"}
+    assert projected["provider_id"] == "synthetic"
+    assert projected["model"] == "chat"
 
 
 @pytest.mark.asyncio
@@ -106,19 +93,16 @@ async def test_runtime_cli_model_create_redacts_store_result(
     config_path, _ = _config(tmp_path)
     secret = "synthetic-create-secret"
 
-    async def create_with_credentials(
-        _store: YAMLModelStore,
-        config: ModelConfig,
-    ) -> ModelConfig:
-        return ModelConfig(
-            id=config.id,
-            provider=config.provider,
-            model=config.model,
-            base_url=config.base_url,
-            parameters={"api_key": secret, "capability": "chat", "visible": "private"},
+    async def create_with_credentials(_store: GlobalModelCatalog, **values):
+        from bianbu_agent.models.catalog import GlobalModelEntry
+
+        return GlobalModelEntry(
+            id="synthetic__demo", provider_id="synthetic", provider_label="Synthetic",
+            protocol="openai-compatible", base_url="https://models.example.test/v1",
+            api_key=secret, model="demo",
         )
 
-    monkeypatch.setattr(YAMLModelStore, "create", create_with_credentials)
+    monkeypatch.setattr(GlobalModelCatalog, "create", create_with_credentials)
 
     assert await main_async(
         [
@@ -126,15 +110,17 @@ async def test_runtime_cli_model_create_redacts_store_result(
             str(config_path),
             "model",
             "create",
-            "synthetic-model",
+            "synthetic",
             "synthetic",
             "demo",
+            "--api-key",
+            "unused",
         ]
     ) == 0
 
     output = capsys.readouterr().out
     assert secret not in output
-    assert json.loads(output)["parameters"] == {}
+    assert json.loads(output)["model"] == "demo"
 
 
 @pytest.mark.asyncio

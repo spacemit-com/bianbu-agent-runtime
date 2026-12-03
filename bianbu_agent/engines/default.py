@@ -213,10 +213,14 @@ def build_default_engine(
     # 不弹确认：prompt 组装不是用户发起的动作，此刻没有可问的人。
     # 按 skill 名（而非 display_name）作键：display_name 可能重复，
     # 撞了会静默丢掉一个 Skill
+    from bianbu_agent.skills.versions import task_skills
+
+    scoped_skills = task_skills.get()
+    available_skills = generation.skills if scoped_skills is None else scoped_skills
     skill_texts = {
-        name: generation.skills[name].spec.description
+        name: available_skills[name].spec.description
         for name in agent.skills
-        if name in generation.skills
+        if name in available_skills
     }
     # Runtime 的逻辑 AgentSpec.id 与
     # securityd 的稳定 Agent 身份不是同一命名空间。启动阶段绑定的是
@@ -249,7 +253,7 @@ def build_default_engine(
     for name in agent.skills:
         if name in scanned and name not in requested_set:
             sections.append(
-                f"## Skill: {generation.skills[name].spec.display_name}\n\n"
+                f"## Skill: {available_skills[name].spec.display_name}\n\n"
                 f"{scanned[name]}")
     if requested:
         requested_lines = [
@@ -263,7 +267,7 @@ def build_default_engine(
             "",
         ]
         for name in requested:
-            display_name = generation.skills[name].spec.display_name
+            display_name = available_skills[name].spec.display_name
             requested_lines.append(
                 f"### {display_name} ({name})\n\n{scanned[name]}"
             )

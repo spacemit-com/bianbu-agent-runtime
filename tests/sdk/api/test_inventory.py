@@ -94,12 +94,11 @@ def test_application_exposes_exact_versioned_api_inventory() -> None:
         ("GET", "/api/v1/executions"),
         ("GET", "/api/v1/executions/{instance_id}"),
         ("POST", "/api/v1/executions/{instance_id}/stop"),
-        ("GET", "/api/v1/providers"),
-        ("POST", "/api/v1/providers"),
-        ("GET", "/api/v1/providers/{provider_id}"),
-        ("PATCH", "/api/v1/providers/{provider_id}"),
-        ("DELETE", "/api/v1/providers/{provider_id}"),
         ("GET", "/api/v1/providers/{provider_id}/models"),
+        ("GET", "/api/v1/models"),
+        ("POST", "/api/v1/models"),
+        ("POST", "/api/v1/models/{model_id}/activate"),
+        ("DELETE", "/api/v1/models/{model_id}"),
         ("GET", "/api/v1/capabilities/{kind}"),
         ("GET", "/api/v1/mcp-servers"),
         ("POST", "/api/v1/mcp-servers"),
@@ -153,7 +152,6 @@ def test_application_exposes_exact_versioned_api_inventory() -> None:
     assert not any("/messages" in path for _, path in operations)
     assert ("PATCH", "/api/v1/settings") in operations
     assert not any(path.startswith("/api/admin/") for _, path in operations)
-    assert not any(path == "/api/v1/models" or path.startswith("/api/v1/models/") for _, path in operations)
     assert not any(path == "/api/v1/capability-bindings" or path.startswith("/api/v1/capability-bindings/") for _, path in operations)
     assert not any(path == "/api/v1/files" or path.startswith("/api/v1/files/") for _, path in operations)
     assert not any(path == "/api/v1/avatars" or path.startswith("/api/v1/avatars/") for _, path in operations)

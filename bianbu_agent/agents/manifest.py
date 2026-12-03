@@ -189,35 +189,37 @@ class AgentManifest:
 
     def to_yaml(self) -> str:
         spec = self.spec
-        return yaml.safe_dump(
+        agent = {
+            "id": spec.id,
+            "version": self.version,
+            "name": spec.name,
+            "name_zh": spec.name_zh,
+            "name_en": spec.name_en,
+            "description": spec.description,
+            "description_zh": spec.description_zh,
+            "soul": spec.soul,
+        }
+        # Models are global: an Expert that does not pin one keeps no model
+        # field at all, instead of an empty ``model: null`` that suggests a
+        # per-Expert setting exists.
+        if isinstance(spec.model, AgentModel):
+            agent["model"] = {
+                "provider": spec.model.provider,
+                "name": spec.model.name,
+                "effort": spec.model.effort,
+            }
+        agent.update(
             {
-                "schema_version": _SCHEMA_VERSION,
-                "agent": {
-                    "id": spec.id,
-                    "version": self.version,
-                    "name": spec.name,
-                    "name_zh": spec.name_zh,
-                    "name_en": spec.name_en,
-                    "description": spec.description,
-                    "description_zh": spec.description_zh,
-                    "soul": spec.soul,
-                    "model": (
-                        {
-                            "provider": spec.model.provider,
-                            "name": spec.model.name,
-                            "effort": spec.model.effort,
-                        }
-                        if isinstance(spec.model, AgentModel)
-                        else None
-                    ),
-                    "tools": list(spec.tools),
-                    "skills": list(spec.skills),
-                    "mcps": list(spec.mcps),
-                    "plugins": list(spec.plugins),
-                    "permissions": _thaw_permissions(spec.permissions),
-                    "metadata": _thaw_metadata(spec.metadata),
-                },
-            },
+                "tools": list(spec.tools),
+                "skills": list(spec.skills),
+                "mcps": list(spec.mcps),
+                "plugins": list(spec.plugins),
+                "permissions": _thaw_permissions(spec.permissions),
+                "metadata": _thaw_metadata(spec.metadata),
+            }
+        )
+        return yaml.safe_dump(
+            {"schema_version": _SCHEMA_VERSION, "agent": agent},
             allow_unicode=True,
             sort_keys=False,
         )

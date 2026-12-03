@@ -11,15 +11,12 @@ from typing import Any
 import yaml
 
 
-PACKAGED_MODEL = {"provider": "custom:bibit", "name": "deepseek-flash"}
-
-
 def render_starter_agent(source: Path, destination: Path) -> None:
     document: Any = yaml.safe_load(source.read_text(encoding="utf-8"))
     if not isinstance(document, dict) or not isinstance(document.get("agent"), dict):
         raise ValueError("starter Agent source must contain an agent mapping")
 
-    document["agent"]["model"] = dict(PACKAGED_MODEL)
+    document["agent"].pop("model", None)
     destination.parent.mkdir(parents=True, exist_ok=True)
     destination.write_text(
         yaml.safe_dump(document, allow_unicode=True, sort_keys=False),

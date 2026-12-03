@@ -45,7 +45,8 @@ for path in \
     debian/postrm \
     resources/config.yaml \
     resources/agents/com.bianbu.627d97ad908c/agent.yaml \
-    resources/models/custom-bibit/provider.yaml \
+    resources/skills/using-apm/SKILL.md \
+    resources/agents/com.bianbu.627d97ad908c/plugins/bianbu.security/plugin.yaml \
     debian/requirements-extra.txt \
     debian/tests/test-build-dependencies.sh \
     debian/tests/test-offline-install.sh \
@@ -75,7 +76,8 @@ done
 [ -x debian/prepare-runtime-device ] || fail "device preparation script is not executable"
 [ -x debian/preinst ] || fail "package preinst is not executable"
 [ -x debian/postrm ] || fail "package postrm is not executable"
-[ -s resources/models/custom-bibit/provider.yaml ] || fail "Bibit built-in provider default is missing"
+[ ! -e resources/models/custom-bibit ] || fail "packaged model defaults must stay user-managed"
+[ ! -e resources/models/index.yaml ] || fail "a packaged current model would override the user's choice"
 [ -x debian/tests/test-build-dependencies.sh ] || fail "build dependency test is not executable"
 [ -x debian/tests/test-offline-install.sh ] || fail "offline install test is not executable"
 [ -x debian/tests/test-desktop-icon-cleanup.sh ] || fail "desktop icon cleanup test is not executable"
@@ -393,7 +395,7 @@ grep -q 'for kind in agents mcps models plugins skills' debian/rules \
 grep -q 'usr/share/bianbu-agent-runtime/\$\$kind' debian/rules \
     || fail "package must install MCP definitions into the shared system directory"
 for mcp_name in bibit-readonly bibit-control bibit-admin; do
-    [ -r "resources/plugins/bianbu.bibit.intent/mcps/$mcp_name/mcp.json" ] \
+    [ -r "resources/agents/com.bianbu.627d97ad908c/plugins/bianbu.bibit.intent/mcps/$mcp_name/mcp.json" ] \
         || fail "package must provide the Bibit Intent $mcp_name MCP definition"
 done
 for agent_dir in .bianbu-agent/agents/*; do

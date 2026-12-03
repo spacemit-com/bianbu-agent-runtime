@@ -27,6 +27,8 @@ from collections.abc import Mapping
 from typing import Any
 from urllib.parse import urlsplit
 
+from bianbu_agent.errors import ModelResolutionError
+
 __all__ = [
     "PROVIDER_CONNECTION_FAILED_CODE",
     "PROVIDER_TIMEOUT_CODE",
@@ -297,6 +299,16 @@ def classify_run_exception(
     network_policy: Mapping[str, object] | None = None,
 ) -> dict[str, Any]:
     """run 失败时的错误载荷。非安全类异常保持原来的 run_failed 语义。"""
+    # Only a missing global model means "configure an API Key".  A broken
+    # pinned model reference is a declaration problem and keeps its own text.
+    if isinstance(exc, ModelResolutionError) and str(exc) == "global_model_required":
+        return {
+            "code": "global_model_required",
+            "message": "尚未配置 API Key，请先在“模型列表”中添加模型并选择使用。",
+            # Retrying without a model cannot succeed.
+            "retryable": False,
+            "details": {},
+        }
     if isinstance(exc, SkillUnavailableError):
         return {
             "code": "skill_unavailable",

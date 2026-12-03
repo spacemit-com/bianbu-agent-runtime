@@ -6,12 +6,12 @@
 
 ## API 边界
 
-所有 API 资源都位于唯一的版本化命名空间 `/api/v1`。Run、Session、Agent、Provider、
-扩展、设置和监控资源使用同一套资源语义，不再区分 public/admin 路由。
+所有 API 资源都位于唯一的版本化命名空间 `/api/v1`。Run、Session、Agent、Model、
+扩展、设置和监控资源使用同一套资源语义，没有 public/admin 之分。
 
 当前版本暂时禁用内置管理员 Bearer Token 认证，包括 Debian 包启动的生产模式。管理类资源
 不会要求令牌，`GET`/`POST /api/v1/auth/session` 固定返回
-`{"data":{"authenticated":true,"required":false}}`，Web Console 不再弹出 Token 输入框。
+`{"data":{"authenticated":true,"required":false}}`，Web Console 不要求输入 Token。
 认证路由暂时保留，以免前端需要条件分支；它们不建立登录 Cookie，也不构成安全边界。
 应用不提供 RBAC 或 CORS，部署方必须通过受信任网络或反向代理实施 TLS、来源限制和访问控制。
 
@@ -63,7 +63,7 @@ JSON 成功响应使用规范 envelope：
 | `session_agent_mismatch` | `409` | 已绑定 Session 收到不同的 `agent_id` |
 | `session_input_conflict` | `409` | 同一 `message_id` 被重放为不同的 Session 输入 |
 | `model_integrity_conflict` | `409` | Provider 内部记录的完整性约束冲突 |
-| `provider_in_use` | `409` | Provider 仍被一个或多个 Agent 引用 |
+| `provider_in_use` | `409` | Provider 仍被引用 |
 | `mcp_already_installed` | `409` | 同 ID 的托管 MCP Server 已安装 |
 | `mcp_owned_by_plugin` | `409` | MCP Server 由 Plugin 提供，必须删除所属 Plugin |
 | `mcp_activation_failed` | `409` | 安装后激活 MCP Server 失败，安装已尝试回滚 |
@@ -109,7 +109,7 @@ curl -sS -X POST "$BASE_URL/api/v1/sessions/demo-session/cancel"
 4. 首次打开 Session 时分页读取 `/sessions/{id}/history` 显示窗口；发现 `seq` 缺口时
    回读 `/sessions/{id}/events` 原始窗口；实时更新来自共享的 `/events/mux` 与
    `/events/host` WebSocket。已经持有连续游标的客户端用 `/events?from_seq=N` 增量补洞，
-   不再从窗口尾部反复向前翻页。
+   无须从窗口尾部反复向前翻页。
 5. 遇到 `approval_required` 时调用 Session 审批资源；运行中改方向仍向 Session prompt 提交输入；停止调用 Session cancel。
 6. 页面恢复时读取 Session 原始事件日志；同一个事件窗口驱动历史和实时投影。
 
@@ -134,29 +134,29 @@ Session 保存 Agent 绑定、标题、元数据和对话线程。创建 Session
 Session 会删除其内部执行记录，并尽力
 清理 checkpoint。
 
-创建 Agent 时必须提供 `name` 和结构化的
-`model: {"provider":"...","name":"...","effort":"low"}`，还可提供 `name_zh`、`name_en`、`description`、
+创建 Agent 时必须提供 `name`；结构化的
+`model: {"provider":"...","name":"...","effort":"low"}` 可选，省略或显式 `null` 时该专家使用全局当前模型。还可提供 `name_zh`、`name_en`、`description`、
 `description_zh`、`soul`、`tools`、`skills`、`mcps`、`plugins` 和 `metadata`。Runtime 为每个新 Agent 生成
-`com.bianbu.<12位随机十六进制>` ID；请求携带 `id` 会返回 `422 validation_error`。Agent 不再声明
+`com.bianbu.<12位随机十六进制>` ID；请求携带 `id` 会返回 `422 validation_error`。Agent 不声明
 Hook：Hook 属于 Plugin，选择 Plugin 即激活它提供的 Hook，包括安全 Hook。Plugin
 成员必须使用 `<plugin-id>/<local-id>` 限定 ID，`plugins` 的 `[]` 不启用任何 Plugin，
 显式子集只启用该子集，单独的 `["*"]` 在租用的 Generation 中物化全部 Plugin；`"*"` 不能与
-其他 ID 混用。`agent.yaml` 不再有 `hooks` 字段：任何带 `hooks` 的记录都算不可加载。
-控制面启动时会把用户目录里的这种记录退休到 `.staging/` 并告警，同名系统专家继续生效；
-读取路径也会先做同样的退休，因此 `agent list`、专家详情和头像都不会被一条读不出来的
+其他 ID 混用。`agent.yaml` 没有 `hooks` 字段：任何带 `hooks` 的记录都算不可加载。
+控制面启动时会把用户目录里的这类记录移到 `.staging/` 并告警，同名系统专家继续生效；
+读取路径也会先做同样的处理，因此 `agent list`、专家详情和头像都不会被一条读不出来的
 记录拖垮（见数据目录指南）。
 `tools` 只接受 Runtime 内置工具 ID；MCP 贡献的工具随 `mcps` 选择，把 MCP 工具 ID 写进
 `tools` 会返回 `422 validation_error`。执行模式只有一个字段：
 `metadata.execution.requested_mode`（`host`/`sandbox`，默认 `host`）；旧
-`metadata.runtime.requested_mode` 和「按安全策略自动选择」的 `auto` 都已退休，写入返回 422。
+`metadata.runtime.requested_mode` 和「按安全策略自动选择」的 `auto` 写入都会返回 422。
 PATCH 省略 `model`
 表示保持不变，显式 `null` 会清空模型选择。头像使用 `/agents/{agent_id}/avatar` 子资源，图片保存在对应 Agent
 目录中，并随 Agent 一起删除。APM 安装的专家把图片放在 `metadata.avatar` 指向的
 `assets/` 相对路径下，Runtime 在没有上传覆盖时直接提供该文件；Agent 包内的 APM 布局
 `plugins/<name>/apc-plugin.json` 与 `mcp/<name>.json` 也按私有能力加载，和原生
 `skills/`、`mcps/<name>/mcp.json`、`plugins/<name>/plugin.yaml` 并存。响应还包含 `available` 和
-`unavailable_reason`，以说明所选 Provider 是否存在且已配置。Run 使用 Session 所绑定 Agent 自己的 Provider、
-模型和 MCP 能力，不接受旧式平面模型覆盖。
+`unavailable_reason`，以说明全局当前模型是否存在且已配置。未固定模型的专家在 Run 时使用 `models/index.yaml` 选择的当前模型；固定了
+`provider`/`name` 的 Agent 记录按该 pair 解析。
 
 `model.effort` 表示模型推理强度，取值固定为 `off`、`low`、`high`、`max`，省略时按
 `low` 处理；其它值返回 `422 validation_error`。PATCH 只改 `provider`/`name` 而省略
@@ -187,7 +187,7 @@ curl -sS -X POST "$BASE_URL/api/v1/agents/AGENT_ID/executions" \
 
 | 字段 | 类型 | 约束 |
 | --- | --- | --- |
-| `requested_mode` | string | `host` 或 `sandbox`；默认 `host`；已退休的 `auto` 返回 `422 validation_error` |
+| `requested_mode` | string | `host` 或 `sandbox`；默认 `host`；`auto` 返回 `422 validation_error` |
 | `env` | object | 最多 32 项；变量名不能为空、不能含 `=` 或 NUL，名称最长 128，值最长 8,192 |
 | `target_port` | integer/null | `1..65535`，启用受控代理目标端口 |
 | `listen_port` | integer/null | `0..65535`，必须与 `target_port` 同时提供；`0` 表示自动分配 |
@@ -217,7 +217,7 @@ revoke 会停止该 Agent 的活动实例并撤销其租约，后续能否再次
 ## 接口参考
 
 本节按资源列出调用方法和关键参数。没有单列成功状态的读取、更新和控制操作均返回 `200`；
-创建 Agent、Session、Provider、Package、Plugin、MCP Server 和 Execution 返回 `201`，创建 Run
+创建 Agent、Session、Model、Package、Plugin、MCP Server 和 Execution 返回 `201`，创建 Run
 返回 `202`，成功删除资源或头像返回 `204`。
 
 ### Agent 与头像
@@ -258,9 +258,9 @@ revoke 会停止该 Agent 的活动实例并撤销其租约，后续能否再次
 `model: null` 会清空模型选择。`name` 是调用名，
 `name_zh`/`name_en` 是可选展示名（分别给简体中文和英文界面），客户端按自己的语言取值、
 为空时回退 `name`；`description`/`description_zh` 是同样的两份界面简介。`description` 只用于
-界面展示，不进入 LLM 上下文，模型行为提示只读取 `soul`。新的 Agent 记录写成
-`schema_version: 2`，与 AgentHub 的 Power 格式 v2 一致；旧版本 1 的记录仍可读取。
-旧 `instructions` 字段已删除。Agent 响应包含
+界面展示，不进入 LLM 上下文，模型行为提示只读取 `soul`。Agent 记录使用
+`schema_version: 2`，与 AgentHub 的 Power 格式 v2 一致；版本 1 的记录可以读取。
+记录没有 `instructions` 字段。Agent 响应包含
 `id`、`name`、`name_zh`、`name_en`、`avatar`、`description`、`description_zh`、`soul`、`model`、
 `tools`、`skills`、`mcps`、
 `plugins`、`metadata`、
@@ -269,7 +269,7 @@ JPEG、PNG、GIF、WebP，并校验 MIME 与文件头。
 
 `origin` 区分 `system` / `user` 存放位置，不代表只读。系统目录中的 Bibit 同样支持
 PATCH、头像修改和 DELETE：编辑生成用户目录副本，删除则在用户目录留下
-`agents/.hidden-<agent_id>` 标记。标记生效期间该专家不出现在列表和详情中，签名包本身
+`agents/.hidden-<agent_id>` 标记。标记生效期间该专家不出现在列表和详情中，预装包本身
 字节不变，服务启动时的 Starter 发布也不会把它带回来；用同一 ID 重新创建、安装或同步
 Agent 会清掉标记并恢复。出厂专家目录由 root 拥有且每次启动由
 `provision-system-agent.py` 收敛，因此删除只能靠用户侧标记表达。Worker 内仍只读挂载
@@ -354,7 +354,7 @@ curl -sS -X POST "$BASE_URL/api/v1/sessions" \
 ```
 
 记录响应中的 `data.id`，作为下面的 `SESSION_ID`。
-专家已经由会话绑定决定，`/prompt` 请求中不再传 `agent_id`。
+专家由会话绑定决定，`/prompt` 请求不传 `agent_id`。
 
 **3. 向会话发送实际任务，同时指定技能。**
 
@@ -385,7 +385,7 @@ Run，不修改 Session 绑定的 Agent，也不扩大 Agent 的 Tool、MCP、Ho
 
 当前实现限制：默认引擎临时合并所选 Skill 后，只将通过扫描的技能 `description`
 加入系统提示词，尚未自动加载完整的 `SKILL.md` 正文（`instructions`）。
-因此接口接收技能 ID，不等于模型已读取并执行完整技能步骤；这是当前行为，不是完整技能执行的保证。
+因此接口接收技能 ID，表示技能已登记；模型不一定会执行完整的技能步骤。
 
 **4. 接收提交结果，并单独查询执行结果。**
 
@@ -513,46 +513,31 @@ checkpoint 的独立请求生成。标题请求最多读取 4096 UTF-8 字节、
 
 请求约束、响应字段和安全边界见前文“受控 Execution 生命周期”。
 
-### Provider
+### Model
 
 | 方法 | 路径 | 用途 |
 | --- | --- | --- |
-| `GET` | `/api/v1/providers` | 列出脱敏 Provider |
-| `POST` | `/api/v1/providers` | 创建 Provider |
-| `GET` | `/api/v1/providers/{provider_id}` | 获取 Provider |
-| `PATCH` | `/api/v1/providers/{provider_id}` | 部分更新 Provider |
-| `DELETE` | `/api/v1/providers/{provider_id}` | 删除未被 Agent 引用的 Provider |
-| `GET` | `/api/v1/providers/{provider_id}/models` | 使用保存的凭据发现远端模型 |
+| `GET` | `/api/v1/models` | 列出全局模型及当前选择 |
+| `POST` | `/api/v1/models` | 添加一个不可修改的模型 |
+| `POST` | `/api/v1/models/{model_id}/activate` | 选择当前全局模型 |
+| `DELETE` | `/api/v1/models/{model_id}` | 删除模型（含当前模型） |
+| `GET` | `/api/v1/providers/{provider_id}/models` | 用新增表单中的凭据发现模型名 |
 
 ```json
 {
-  "id": "openai",
-  "label": "OpenAI",
-  "base_url": "https://api.openai.com/v1",
+  "provider_id": "deepseek",
+  "provider_label": "DeepSeek",
+  "base_url": "https://api.deepseek.com/v1",
   "api_key": "sk-...",
-  "parameters": {}
+  "name": "deepseek-chat"
 }
 ```
 
-响应以 `configured` 和 `api_key_masked` 表示凭据状态，永不回传明文 Key，另有
-`origin`（`system` 表示包内出厂 Provider，`user` 表示用户自建）用于区分出厂标记；
-`record_kind` 对两者都是 `custom_provider`，不能用来判断出厂与否。PATCH 省略
-`api_key` 表示保留，显式空字符串表示清空。删除仍被 Agent 引用的 Provider 返回
-`409 provider_in_use`：`message` 里同时给出专家名和 Agent ID（只有 ID 是内容哈希，
-用户对不上列表），`details.agents` 是同样的 `{id, name, name_zh, name_en}` 列表。先给这些专家
-换模型或删除专家再删 Provider。删除不存在的 Provider 或专家是 `404 not_found`，
-`message` 说明是哪一类资源、哪个 ID，`details` 为 `{kind, id}`（`kind` 是
-`agent`／`provider` 这样的机器标识）。出厂 Provider 位于
-只读的系统资源目录，删除它会在用户目录写下 `models/.hidden/<record_id>` 标记：
-Provider 立即从列表和详情中消失，包内容不变，重新创建同一 ID 会清掉标记。Provider
-ID 含保留字符时必须按路径段 URL 编码。
-
-Provider 记录的落盘位置是 `~/.bianbu-agent/models/<provider 目录>/provider.yaml`：
-目录名是 Provider ID 小写化、`:` 换成 `-`、其余非 `[a-z0-9._-]` 字符换成 `-` 的结果
-（`custom:bibit` → `custom-bibit`，`ollama` → `ollama`），文件名固定为
-`provider.yaml`。文件里的 `id` 是记录 ID（`custom-provider-bibit`、
-`provider-ollama`），不是目录名 —— 按记录 ID 找目录会找不到；`~/.bianbu-agent`
-是 0700 的用户私有目录，非该用户的账号需要 sudo 才能查看。
+列表响应永不回传明文 Key，只返回 `configured` 和当前状态。模型 ID 为
+`<provider_id>__<model>`（非安全字符统一转为 `-`），因此不同服务商下的同名模型不会冲突。
+每个模型落盘到 `~/.bianbu-agent/models/entries/<model_id>.yaml`，权限 0600；
+`~/.bianbu-agent/models/index.yaml` 只保存唯一 `current_model`。模型创建后不可修改，
+删除当前模型会让设备回到未选择状态，使用全局当前模型的专家随后报 `global_model_required`。`~/.bianbu-agent` 是 0700 的用户私有目录。
 
 ### Capability、Package 与 Plugin
 
@@ -645,12 +630,10 @@ Settings PATCH 一次只能提交 `deployment` 或 `runtime`，不能混合：
 
 ## 配置与扩展资源
 
-- **提供商**：提供商保存 `id`、`label`、`base_url`、`api_key` 和参数；响应只显示掩码后的
-  密钥状态。通用 Model CRUD 与 Capability Binding HTTP API 已删除；Agent 直接保存结构化
-  Provider ID 和远端模型名。
-  `GET /api/v1/providers/{provider_id}/models` 使用已保存凭据发现兼容模型，但不会在响应
-  中暴露密钥。删除仍被 Agent 引用的 Provider 返回 `provider_in_use`。这是纯资源 API，不接受
-  基于 `action` 的模型请求。
+- **模型列表**：每个模型文件自带服务商连接信息和 API Key；同一服务商的模型可以共用界面预填，
+  但落盘仍是独立的模型文件。模型创建后不可修改，只能删除后重新添加。
+  `GET /api/v1/providers/{provider_id}/models` 使用新增表单中的临时凭据发现模型名，不会落盘或回传密钥。
+  未固定模型的专家使用 `index.yaml` 中唯一的当前模型，记录里不保存 provider/model；固定了 `provider`/`name` 的记录按该固定选择解析。
 - **MCP Server**：`GET /api/v1/mcp-servers` 立即返回当前 Runtime generation 和内存中的
   健康状态快照，不等待实时 MCP 进程启动。快照在 60 秒内有效；没有快照或快照过期时采用
   **stale-while-revalidate**：本次 GET 仍立即返回 generation 已记录的状态或旧快照，并在后台
@@ -669,7 +652,7 @@ Settings PATCH 一次只能提交 `deployment` 或 `runtime`，不能混合：
   `state` / `phase` 本地化，避免同一句话在服务端被写死成一种语言。
 - **包和 Plugin**：`kind` 为 `skill` 或 `agent`。安装源必须是服务进程可见的
   绝对本地路径，且不能是符号链接。安装 Plugin 或包等同于允许受信任代码/配置进入宿主进程。
-  Runtime 不再提供 Plugin Console 动作接口。`GET /api/v1/capabilities/{kind}` 的 `kind`
+  Plugin 没有 Console 动作接口。`GET /api/v1/capabilities/{kind}` 的 `kind`
   接受 `tool`、`skill` 或 `hook`，返回当前
   不可变 Runtime generation 的有效能力目录，包括内置能力、Plugin 来源、版本和不可用原因；
   它是 Agent 编辑器使用的只读选择目录；Hook 目录列出当前 Generation 已加载的 Hook
@@ -681,7 +664,7 @@ Settings PATCH 一次只能提交 `deployment` 或 `runtime`，不能混合：
   更新两者。部署当前可修改 `language`；Runtime 设置包括上下文、步骤、搜索和自演进限制。
 - **Agent 头像、Agent Top 和日志**：头像是 Agent 子资源，最大 2 MiB，仅接受 JPEG、PNG、
   GIF、WebP；`GET /agent-top` 返回不含 prompt 的 Agent/Session/Run 聚合快照；日志是读完
-  当前日志文件即结束的 SSE 快照流。通用 `/files` 与 `/avatars` API 已删除。
+  当前日志文件即结束的 SSE 快照流。通用 `/files` 与 `/avatars` API 不提供。
 - **工作区 HTML 产物下载**：控制台把指向工作区 HTML 文件的 Markdown 链接重写为
   `GET /api/v1/workspace/download?path=<相对路径>`。服务只解析 `data_dir/workspace` 下的
   常规文件，越界或符号混淆路径按 `not_found` 处理，单文件上限 16 MiB、超出返回
@@ -911,6 +894,10 @@ POST /api/v1/mcp-health-checks
 DELETE /api/v1/mcp-servers
 GET /api/v1/mcp-servers
 POST /api/v1/mcp-servers
+GET /api/v1/models
+POST /api/v1/models
+DELETE /api/v1/models/{model_id}
+POST /api/v1/models/{model_id}/activate
 GET /api/v1/operational-logs
 GET /api/v1/packages/{kind}
 POST /api/v1/packages/{kind}
@@ -928,11 +915,6 @@ PUT /api/v1/provider-capture
 DELETE /api/v1/provider-capture/records
 DELETE /api/v1/provider-capture/target
 GET /api/v1/provider-capture/{record_id}
-GET /api/v1/providers
-POST /api/v1/providers
-DELETE /api/v1/providers/{provider_id}
-GET /api/v1/providers/{provider_id}
-PATCH /api/v1/providers/{provider_id}
 GET /api/v1/providers/{provider_id}/models
 GET /api/v1/runtime/maintenance
 GET /api/v1/runtime/status

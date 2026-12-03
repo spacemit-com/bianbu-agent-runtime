@@ -16,6 +16,7 @@ from bianbu_agent import (
     RunEvent,
     RuntimeConfig,
 )
+from bianbu_agent.models.catalog import GlobalModelCatalog
 from bianbu_agent.server import app as app_module
 from bianbu_agent.server.app import _console_asset_version, create_app
 
@@ -83,6 +84,12 @@ async def test_runtime_app_creates_run_and_enforces_session_agent_binding(
         engine_builder=lambda *args: Engine(),
     )
     await runtime.start()
+    catalog = GlobalModelCatalog(runtime.config.data_dir / "models")
+    await catalog.open()
+    await catalog.create(
+        provider_id="browser", provider_label="Browser",
+        base_url="https://model.test/v1", api_key="secret", model="default",
+    )
     await runtime.agents.create(AgentSpec(id="writer", name="Writer"))
     transport = httpx.ASGITransport(
         app=create_app(runtime, manage_lifespan=False)
@@ -130,6 +137,12 @@ async def test_runtime_chat_serializes_nested_immutable_usage(tmp_path: Path) ->
         engine_builder=lambda *args: UsageEngine(),
     )
     await runtime.start()
+    catalog = GlobalModelCatalog(runtime.config.data_dir / "models")
+    await catalog.open()
+    await catalog.create(
+        provider_id="browser", provider_label="Browser",
+        base_url="https://model.test/v1", api_key="secret", model="default",
+    )
     transport = httpx.ASGITransport(
         app=create_app(runtime, manage_lifespan=False),
         raise_app_exceptions=False,
@@ -169,8 +182,7 @@ def test_runtime_app_has_one_canonical_api_without_console_prefix(
         "/api/v1/sessions",
         "/api/v1/agents",
         "/api/v1/settings",
-        "/api/v1/providers",
-        "/api/v1/providers/{provider_id}/models",
+        "/api/v1/models",
         "/api/v1/mcp-servers",
         "/api/v1/capabilities/{kind}",
         "/api/v1/packages/{kind}",
